@@ -137,12 +137,14 @@ try {
         $sec = Invoke-Sql @('-S', $Server, '-E', '-C', '-b', '-v', "AppPassword=$appPassword", '-i', (Join-Path $DbDir 'security.sql'))
         if ($sec.Code -ne 0) { throw "database\security.sql failed.`n$(($sec.Output -join "`n").Replace($appPassword, '***'))" }
 
-        # Prove the new login works and can read a view. The password goes in an environment variable, not on the command line.
+        # Prove the new login works and can run a stored procedure (it has EXECUTE on procedures only, no SELECT on views).
+        # The password goes in an environment variable, not on the command line.
         $env:SQLCMDPASSWORD = $appPassword
-        try   { $check = Invoke-Sql @('-S', $Server, '-U', 'invtracker_app', '-C', '-b', '-d', $DbName, '-h', '-1', '-Q', 'SET NOCOUNT ON; SELECT COUNT(*) FROM dbo.vw_InventoryOverview') }
+        try   { $check = Invoke-Sql @('-S', $Server, '-U', 'invtracker_app', '-C', '-b', '-d', $DbName, '-h', '-1', '-W', '-s', ',', '-Q', 'EXEC dbo.sp_GetDashboardSummary') }
         finally { Remove-Item Env:\SQLCMDPASSWORD -ErrorAction SilentlyContinue }
-        if ($check.Code -ne 0) { throw "The new login invtracker_app could not read from the database.`n$(($check.Output -join "`n").Replace($appPassword, '***'))" }
-        Write-Ok 'Login invtracker_app can read the views'
+        # sp_GetDashboardSummary returns one row of 6 numbers.
+        if ($check.Code -ne 0 -or -not ($check.Output | Where-Object { $_ -match '^\d+(,[\d.]+){5}$' })) { throw "The new login invtracker_app could not run the stored procedures.`n$(($check.Output -join "`n").Replace($appPassword, '***'))" }
+        Write-Ok 'Login invtracker_app can run the stored procedures'
 
         $connection = "Server=$Server;Database=$DbName;User ID=invtracker_app;Password=$appPassword;TrustServerCertificate=True;Encrypt=True"
     }

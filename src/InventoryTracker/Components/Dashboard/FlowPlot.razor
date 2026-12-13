@@ -100,6 +100,7 @@
         if (module is null) return;
         try { await module.DisposeAsync(); }
         catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
     }
 
     // Axis top is a round number (1, 2, 2.5 or 5 times a power of ten) split in four equal steps.

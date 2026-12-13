@@ -648,7 +648,7 @@ GO
    Params  : @AdminId
    Result  : 0 or 1 row: AdminId, IsActive (no row = the admin does not exist)
    Errors  : none
-   Called by: AdminRepository.GetStatusAsync, run by the cookie check and the
+   Called by: AdminRepository.IsActiveAsync, run by the cookie check and the
               Blazor circuit revalidation in Program.cs (about once a minute)
    --------------------------------------------------------------------- */
 CREATE PROCEDURE dbo.sp_GetAdminStatus
