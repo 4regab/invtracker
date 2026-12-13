@@ -102,7 +102,7 @@ else
                             <button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="@($"Edit {l.Name}")" @onclick="() => OpenEdit(l)">
                                 <Icon Name="pencil" Class="size-4" />
                             </button>
-                            <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(l.TransactionCount > 0)" aria-label="@($"Delete {l.Name}")" @onclick="() => AskDelete(l)">
+                            <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(l.TransactionCount > 0)" title="@DeleteTitle(l)" aria-label="@($"Delete {l.Name}")" @onclick="() => AskDelete(l)">
                                 <Icon Name="trash" Class="size-4" />
                             </button>
                         </div>

@@ -1,0 +1,33 @@
+@* Supplier phone and email as icon links. Long values cut off with "…" and show in full on hover. *@
+@if (HasPhone || HasEmail)
+{
+    <div class="flex min-w-0 flex-wrap items-center gap-x-4 text-sm @Class">
+        @if (HasPhone)
+        {
+            <a href="@Tel" class="@LinkClass" title="@Phone">
+                <Icon Name="phone" Class="size-3.5 text-ink-soft" /><span class="truncate">@Phone</span>
+            </a>
+        }
+        @if (HasEmail)
+        {
+            <a href="@("mailto:" + Email!.Trim())" class="@LinkClass" title="@Email">
+                <Icon Name="mail" Class="size-3.5 text-ink-soft" /><span class="truncate">@Email</span>
+            </a>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Phone { get; set; }
+    [Parameter] public string? Email { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private const string LinkClass =
+        "inline-flex min-h-10 max-w-full min-w-0 items-center gap-1.5 underline decoration-line-strong underline-offset-2 hover:text-brand-700 lg:min-h-7";
+
+    private bool HasPhone => !string.IsNullOrWhiteSpace(Phone);
+    private bool HasEmail => !string.IsNullOrWhiteSpace(Email);
+
+    /// <summary>Keeps digits and a leading plus so spaces and dashes in the stored number do not break the tel: link.</summary>
+    private string Tel => "tel:" + new string([.. Phone!.Where(c => char.IsAsciiDigit(c) || c == '+')]);
+}

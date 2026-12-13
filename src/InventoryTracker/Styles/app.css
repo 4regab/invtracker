@@ -124,15 +124,15 @@
   .btn-danger {
     @apply bg-danger text-paper hover:bg-danger-hover;
   }
-  /* Dense variant: full touch target on phones, compact from md up */
+  /* Dense variant: full touch target below lg (phones and tablets), compact from lg up */
   .btn-sm {
-    @apply px-3 md:min-h-8;
+    @apply px-3 lg:min-h-8;
   }
   .btn-icon {
     @apply min-w-10 px-0;
   }
   .btn-icon.btn-sm {
-    @apply md:min-w-8;
+    @apply lg:min-w-8;
   }
 
   /* ---- Forms ---- */
@@ -140,7 +140,7 @@
     @apply mb-1.5 block text-sm font-medium text-ink;
   }
   .hint {
-    @apply mt-1.5 text-xs text-ink-soft;
+    @apply mt-1.5 text-xs text-wrap text-ink-soft;
   }
   .input {
     @apply block min-h-10 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint;
@@ -182,7 +182,7 @@
     @apply text-xs font-semibold tracking-wider text-ink-soft uppercase;
   }
   .sku {
-    @apply font-mono text-[0.8125rem] tracking-tight text-ink-soft;
+    @apply font-mono text-[0.8125rem] tracking-tight text-ink-soft [overflow-wrap:anywhere];
   }
 
   /* ---- Badges ---- */

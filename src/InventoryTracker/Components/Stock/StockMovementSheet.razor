@@ -35,7 +35,7 @@
                         <Icon Name="search" Class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
                         <input @ref="productInput" id="mv-product" type="text" role="combobox" class="input pl-9 @(ProductError is null ? null : "invalid")"
                                placeholder="Search by SKU or name" autocomplete="off" autocapitalize="off" spellcheck="false"
-                               aria-autocomplete="list" aria-haspopup="listbox" aria-controls="mv-listbox"
+                               aria-autocomplete="list" aria-haspopup="listbox" aria-controls="@(listOpen && Matches.Count > 0 ? "mv-listbox" : null)"
                                aria-expanded="@(listOpen ? "true" : "false")" aria-activedescendant="@ActiveId"
                                aria-invalid="@(ProductError is null ? null : "true")" aria-describedby="@(ProductError is null ? null : "mv-product-error")"
                                data-autofocus="@(preselected ? null : "")"
@@ -94,7 +94,7 @@
             <div>
                 <label for="mv-qty" class="label">@(type == "ADJUSTMENT" ? "Counted stock" : "Quantity")</label>
                 <input @ref="qtyInput" id="mv-qty" type="text" inputmode="numeric" autocomplete="off" maxlength="9"
-                       class="input font-mono tabular-nums @(QtyError is null ? null : "invalid")"
+                       class="input font-mono tabular-nums placeholder:font-sans @(QtyError is null ? null : "invalid")"
                        placeholder="@(type == "ADJUSTMENT" ? "Number on the shelf" : "Number of units")"
                        aria-invalid="@(QtyError is null ? null : "true")" aria-describedby="@(QtyError is null ? "mv-qty-hint" : "mv-qty-error")"
                        data-autofocus="@(preselected ? "" : null)"

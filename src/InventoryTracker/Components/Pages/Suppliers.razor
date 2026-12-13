@@ -80,18 +80,7 @@ else
                                 {
                                     <span class="text-ink-soft">—</span>
                                 }
-                                @if (!string.IsNullOrWhiteSpace(s.Email))
-                                {
-                                    <a href="mailto:@s.Email" class="flex min-w-0 items-center gap-1.5 underline decoration-line-strong underline-offset-2 hover:text-brand-700">
-                                        <Icon Name="mail" Class="size-3.5 text-ink-soft" /><span class="truncate" title="@s.Email">@s.Email</span>
-                                    </a>
-                                }
-                                @if (!string.IsNullOrWhiteSpace(s.Phone))
-                                {
-                                    <a href="@Tel(s.Phone)" class="mt-0.5 flex items-center gap-1.5 underline decoration-line-strong underline-offset-2 hover:text-brand-700">
-                                        <Icon Name="phone" Class="size-3.5 text-ink-soft" /><span class="whitespace-nowrap">@s.Phone</span>
-                                    </a>
-                                }
+                                <ContactLinks Phone="@s.Phone" Email="@s.Email" />
                             </td>
                             <td class="num">@Fmt.Number(s.ProductCount)</td>
                             <td>
@@ -126,28 +115,12 @@ else
                                 <button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="@($"Edit {s.Name}")" @onclick="() => OpenEdit(s)">
                                     <Icon Name="pencil" Class="size-4" />
                                 </button>
-                                <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(s.ProductCount > 0)" aria-label="@($"Delete {s.Name}")" @onclick="() => AskDelete(s)">
+                                <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(s.ProductCount > 0)" title="@DeleteTitle(s)" aria-label="@($"Delete {s.Name}")" @onclick="() => AskDelete(s)">
                                     <Icon Name="trash" Class="size-4" />
                                 </button>
                             </div>
                         </div>
-                        @if (!string.IsNullOrWhiteSpace(s.Email) || !string.IsNullOrWhiteSpace(s.Phone))
-                        {
-                            <div class="flex flex-wrap items-center gap-x-5 text-sm">
-                                @if (!string.IsNullOrWhiteSpace(s.Phone))
-                                {
-                                    <a href="@Tel(s.Phone)" class="inline-flex min-h-10 items-center gap-1.5 underline decoration-line-strong underline-offset-2">
-                                        <Icon Name="phone" Class="size-3.5 text-ink-soft" />@s.Phone
-                                    </a>
-                                }
-                                @if (!string.IsNullOrWhiteSpace(s.Email))
-                                {
-                                    <a href="mailto:@s.Email" class="inline-flex min-h-10 min-w-0 items-center gap-1.5 underline decoration-line-strong underline-offset-2">
-                                        <Icon Name="mail" Class="size-3.5 shrink-0 text-ink-soft" /><span class="min-w-0 truncate">@s.Email</span>
-                                    </a>
-                                }
-                            </div>
-                        }
+                        <ContactLinks Phone="@s.Phone" Email="@s.Email" />
                     </li>
                 }
             </ul>
@@ -224,8 +197,6 @@ else
     }
 
     private static bool Has(string? value, string term) => value?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false;
-
-    private static string Tel(string phone) => "tel:" + new string([.. phone.Where(ch => char.IsDigit(ch) || ch == '+')]);
 
     protected override async Task OnInitializedAsync()
     {

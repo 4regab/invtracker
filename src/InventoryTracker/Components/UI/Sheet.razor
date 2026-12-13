@@ -9,9 +9,13 @@
             <header class="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
                 <div class="min-w-0">
                     <h2 id="@TitleId" class="font-display text-lg font-semibold tracking-tight">@Title</h2>
-                    @if (!string.IsNullOrEmpty(Description))
+                    @if (DescriptionContent is not null)
                     {
-                        <p class="mt-0.5 text-sm text-ink-soft">@Description</p>
+                        <p class="mt-0.5 text-sm text-wrap text-ink-soft">@DescriptionContent</p>
+                    }
+                    else if (!string.IsNullOrEmpty(Description))
+                    {
+                        <p class="mt-0.5 text-sm text-wrap text-ink-soft">@Description</p>
                     }
                 </div>
                 <button type="button" class="btn btn-ghost btn-icon -mr-2 -mt-1" aria-label="Close" @onclick="CloseAsync">
@@ -26,6 +30,9 @@
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public string? Description { get; set; }
+
+    /// <summary>Rich subtitle. Shown instead of Description when set.</summary>
+    [Parameter] public RenderFragment? DescriptionContent { get; set; }
     [Parameter] public SheetSide Side { get; set; }
 
     /// <summary>

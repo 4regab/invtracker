@@ -27,10 +27,10 @@
 }
 else if (Data is null)
 {
-    <div class="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-line shadow-card md:grid-cols-6" aria-busy="true">
+    <div class="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-line shadow-card md:grid-cols-4 2xl:grid-cols-6" aria-busy="true">
         @for (var i = 0; i < 5; i++)
         {
-            <div class="@(i == 0 ? "col-span-2" : "") bg-surface px-4 py-5 sm:px-5">
+            <div class="@(i == 0 ? "col-span-2 md:col-span-4 2xl:col-span-2" : "") bg-surface px-4 py-5 sm:px-5">
                 <Skeleton Class="h-3 w-20" />
                 <Skeleton Class="mt-3 h-8 w-28" />
             </div>
@@ -45,28 +45,29 @@ else
 {
     var s = Data.Summary;
 
-    @* Ledger band: one surface, hairline dividers. The value cell is wider because it is the longest number. *@
+    @* Ledger band: one surface, hairline dividers. Each cell is a column so the numbers sit on one line even when a label wraps.
+       The band clips only its rounded corners: values wrap inside their cell and are never cut off. *@
     <section aria-label="Summary">
-        <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-line shadow-card md:grid-cols-6">
-            <div class="col-span-2 bg-surface px-4 py-4 sm:px-5 sm:py-5">
+        <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-line shadow-card md:grid-cols-4 2xl:grid-cols-6">
+            <div class="col-span-2 flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5 md:col-span-4 2xl:col-span-2">
                 <dt class="eyebrow">Inventory value</dt>
-                <dd class="mt-1.5 font-display text-3xl font-semibold tracking-tight xl:text-4xl">@Fmt.PesoWhole(s.TotalInventoryValue)</dd>
+                <dd class="mt-auto pt-1.5 font-display text-3xl font-semibold tracking-tight [overflow-wrap:anywhere] xl:text-4xl">@Fmt.PesoWhole(s.TotalInventoryValue)</dd>
             </div>
-            <div class="bg-surface px-4 py-4 sm:px-5 sm:py-5">
+            <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5">
                 <dt class="eyebrow leading-tight">Active products</dt>
-                <dd class="mt-1.5 font-display text-2xl font-semibold xl:text-3xl">@Fmt.Number(s.TotalActiveProducts)</dd>
+                <dd class="mt-auto pt-1.5 font-display text-2xl font-semibold [overflow-wrap:anywhere] xl:text-3xl">@Fmt.Number(s.TotalActiveProducts)</dd>
             </div>
-            <div class="bg-surface px-4 py-4 sm:px-5 sm:py-5">
+            <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5">
                 <dt class="eyebrow leading-tight">Units in stock</dt>
-                <dd class="mt-1.5 font-display text-2xl font-semibold xl:text-3xl">@Fmt.Number(s.TotalStockUnits)</dd>
+                <dd class="mt-auto pt-1.5 font-display text-2xl font-semibold [overflow-wrap:anywhere] xl:text-3xl">@Fmt.Number(s.TotalStockUnits)</dd>
             </div>
-            <div class="bg-surface px-4 py-4 sm:px-5 sm:py-5">
+            <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5">
                 <dt class="eyebrow leading-tight">Low stock</dt>
-                <dd class="mt-1.5 font-display text-2xl font-semibold xl:text-3xl @(s.LowStockCount > 0 ? "text-low-ink" : "")">@Fmt.Number(s.LowStockCount)</dd>
+                <dd class="mt-auto pt-1.5 font-display text-2xl font-semibold [overflow-wrap:anywhere] xl:text-3xl @(s.LowStockCount > 0 ? "text-low-ink" : "")">@Fmt.Number(s.LowStockCount)</dd>
             </div>
-            <div class="bg-surface px-4 py-4 sm:px-5 sm:py-5">
+            <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5">
                 <dt class="eyebrow leading-tight">Out of stock</dt>
-                <dd class="mt-1.5 font-display text-2xl font-semibold xl:text-3xl @(s.OutOfStockCount > 0 ? "text-out-ink" : "")">@Fmt.Number(s.OutOfStockCount)</dd>
+                <dd class="mt-auto pt-1.5 font-display text-2xl font-semibold [overflow-wrap:anywhere] xl:text-3xl @(s.OutOfStockCount > 0 ? "text-out-ink" : "")">@Fmt.Number(s.OutOfStockCount)</dd>
             </div>
         </dl>
     </section>
@@ -95,7 +96,7 @@ else
                                     <div class="flex items-start justify-between gap-3">
                                         <div class="min-w-0">
                                             <p class="font-medium break-words">@a.ProductName</p>
-                                            <p class="mt-0.5 text-sm text-ink-soft"><span class="sku">@a.SKU</span><span aria-hidden="true"> · </span>@a.CategoryName</p>
+                                            <p class="mt-0.5 text-sm text-ink-soft"><span class="sku">@a.SKU</span> <span class="inline-block max-w-full align-top"><span aria-hidden="true">· </span>@a.CategoryName</span></p>
                                         </div>
                                         <StockStatusBadge Status="@a.StockStatus" />
                                     </div>
@@ -103,33 +104,58 @@ else
                                         <span class="font-medium">@Fmt.Number(a.CurrentStock)</span> on hand, reorder at @Fmt.Number(a.ReorderLevel).
                                         <span class="font-medium @(a.StockStatus == "OUT" ? "text-out-ink" : "text-low-ink")">Short by @Fmt.Number(a.ShortBy).</span>
                                     </p>
-                                    <div class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                                        <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
+                                    <div class="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 max-sm:grid-cols-1">
+                                        <div class="min-w-0 text-sm text-ink-soft">
                                             @if (a.SupplierName is null)
                                             {
                                                 <span>No supplier set</span>
                                             }
                                             else
                                             {
-                                                <span class="font-medium text-ink">@a.SupplierName</span>
-                                                @if (!string.IsNullOrWhiteSpace(a.SupplierPhone))
-                                                {
-                                                    <a href="@Tel(a.SupplierPhone)" class="inline-flex items-center gap-1 underline decoration-line-strong underline-offset-2 hover:text-ink">
-                                                        <Icon Name="phone" Class="size-3.5" />@a.SupplierPhone
-                                                    </a>
-                                                }
-                                                @if (!string.IsNullOrWhiteSpace(a.SupplierEmail))
-                                                {
-                                                    <a href="mailto:@a.SupplierEmail" class="inline-flex min-w-0 items-center gap-1 underline decoration-line-strong underline-offset-2 hover:text-ink">
-                                                        <Icon Name="mail" Class="size-3.5" /><span class="truncate">@a.SupplierEmail</span>
-                                                    </a>
-                                                }
+                                                <p class="font-medium break-words text-ink">@a.SupplierName</p>
+                                                <ContactLinks Phone="@a.SupplierPhone" Email="@a.SupplierEmail" Class="mt-0.5" />
                                             }
                                         </div>
-                                        <button type="button" class="btn btn-secondary btn-sm" @onclick="@(() => Launcher.Open(a.ProductId, "IN"))">
+                                        <button type="button" class="btn btn-secondary btn-sm max-sm:w-full" @onclick="@(() => Launcher.Open(a.ProductId, "IN"))">
                                             <Icon Name="arrow-down-to-line" Class="size-4" Stroke="2" />Stock in
                                         </button>
                                     </div>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            </section>
+        </div>
+
+        <div class="min-w-0 space-y-8">
+            <section class="min-w-0" aria-labelledby="recent-heading">
+                <div class="mb-3 flex items-center justify-between gap-2">
+                    <h2 id="recent-heading" class="min-w-0 font-display text-lg font-semibold tracking-tight whitespace-nowrap">Recent movements</h2>
+                    <a href="/transactions" class="btn btn-ghost btn-sm -mr-2 shrink-0">View all<span class="sr-only"> movements</span><Icon Name="chevron-right" Class="size-4" /></a>
+                </div>
+                <div class="card overflow-hidden">
+                    @if (Data.Recent.Count == 0)
+                    {
+                        <EmptyState Title="No movements yet" Description="Record the first stock in or stock out to start the ledger.">
+                            <button type="button" class="btn btn-primary" @onclick="@(() => Launcher.Open())">Record movement</button>
+                        </EmptyState>
+                    }
+                    else
+                    {
+                        <ul class="divide-y divide-line">
+                            @foreach (var t in Data.Recent)
+                            {
+                                <li class="flex items-start gap-3 px-4 py-3 sm:px-5" @key="t.TransactionId">
+                                    <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full @MovementTone(t.ChangeType)">
+                                        <Icon Name="@MovementIcon(t.ChangeType)" Class="size-4" Stroke="2" />
+                                    </span>
+                                    <div class="min-w-0 flex-1">
+                                        <p class="line-clamp-2 text-sm font-medium break-words" title="@t.ProductName">@t.ProductName</p>
+                                        <p class="line-clamp-2 text-xs break-words text-ink-soft" title="@($"{Fmt.ChangeTypeLabel(t.ChangeType)} · {t.LocationName} · {t.AdminName}")">@Fmt.ChangeTypeLabel(t.ChangeType) · @t.LocationName · @t.AdminName</p>
+                                        <p class="text-xs text-ink-soft"><time datetime="@t.CreatedAt.ToString("s")" title="@Fmt.Stamp(t.CreatedAt)">@Fmt.Ago(t.CreatedAt)</time></p>
+                                    </div>
+                                    <p class="shrink-0 font-mono text-sm font-medium tabular-nums @(MovementTone(t.ChangeType).Split(' ')[1])">@Fmt.Signed(t.SignedQuantity)</p>
                                 </li>
                             }
                         </ul>
@@ -162,40 +188,6 @@ else
                 </div>
             </section>
         </div>
-
-        <section class="min-w-0" aria-labelledby="recent-heading">
-            <div class="mb-3 flex items-center justify-between gap-3">
-                <h2 id="recent-heading" class="font-display text-lg font-semibold tracking-tight">Recent movements</h2>
-                <a href="/transactions" class="btn btn-ghost btn-sm">All movements<Icon Name="chevron-right" Class="size-4" /></a>
-            </div>
-            <div class="card overflow-hidden">
-                @if (Data.Recent.Count == 0)
-                {
-                    <EmptyState Title="No movements yet" Description="Record the first stock in or stock out to start the ledger.">
-                        <button type="button" class="btn btn-primary" @onclick="@(() => Launcher.Open())">Record movement</button>
-                    </EmptyState>
-                }
-                else
-                {
-                    <ul class="divide-y divide-line">
-                        @foreach (var t in Data.Recent)
-                        {
-                            <li class="flex items-start gap-3 px-4 py-3 sm:px-5" @key="t.TransactionId">
-                                <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full @MovementTone(t.ChangeType)">
-                                    <Icon Name="@MovementIcon(t.ChangeType)" Class="size-4" Stroke="2" />
-                                </span>
-                                <div class="min-w-0 flex-1">
-                                    <p class="truncate text-sm font-medium">@t.ProductName</p>
-                                    <p class="truncate text-xs text-ink-soft">@Fmt.ChangeTypeLabel(t.ChangeType) · @t.LocationName · @t.AdminName</p>
-                                    <p class="text-xs text-ink-soft"><time datetime="@t.CreatedAt.ToString("s")" title="@Fmt.Stamp(t.CreatedAt)">@Fmt.Ago(t.CreatedAt)</time></p>
-                                </div>
-                                <p class="shrink-0 font-mono text-sm font-medium tabular-nums @(MovementTone(t.ChangeType).Split(' ')[1])">@Fmt.Signed(t.SignedQuantity)</p>
-                            </li>
-                        }
-                    </ul>
-                }
-            </div>
-        </section>
     </div>
 }
 
@@ -279,8 +271,6 @@ else
             await DispatchExceptionAsync(ex);
         }
     }
-
-    private static string Tel(string phone) => "tel:" + phone.Replace(" ", "").Replace("-", "");
 
     private int Percent(CategoryValue c)
     {

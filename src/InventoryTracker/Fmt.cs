@@ -16,8 +16,8 @@ public static class Fmt
     /// <summary>1,234</summary>
     public static string Number(int value) => value.ToString("N0", Ph);
 
-    /// <summary>+12, -3 or 0. A real minus sign is not used so CSV and screen readers stay simple.</summary>
-    public static string Signed(int value) => value > 0 ? "+" + Number(value) : Number(value);
+    /// <summary>+12, −3 (real minus sign, U+2212, so digits line up) or 0. The CSV export does not use this and keeps "-".</summary>
+    public static string Signed(int value) => value > 0 ? "+" + Number(value) : value < 0 ? "\u2212" + Number(-value) : "0";
 
     /// <summary>14 Mar 2025</summary>
     public static string Date(DateTime value) => value.ToString("d MMM yyyy", Ph);

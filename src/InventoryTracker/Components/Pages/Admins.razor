@@ -47,7 +47,7 @@ else
                 @foreach (var a in Items)
                 {
                     <tr @key="a.AdminId">
-                        <td class="font-medium">@a.FullName @if (a.AdminId == currentAdminId) { <Badge Tone="ok">You</Badge> }</td>
+                        <td class="font-medium"><span class="inline-flex flex-wrap items-center gap-2">@a.FullName @if (a.AdminId == currentAdminId) { <Badge Tone="ok">You</Badge> }</span></td>
                         <td class="text-ink-soft">@a.Email</td>
                         <td class="whitespace-nowrap text-ink-soft">@Fmt.Date(a.CreatedAt)</td>
                     </tr>
