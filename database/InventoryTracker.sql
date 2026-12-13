@@ -9,9 +9,19 @@
      1a Sequences   1 Tables   2 Indexes   3 Views   4 Stored procedures
      4b Triggers    5 Seed data
 
+   What is built: 6 tables, 9 views, 33 stored procedures (17 write, 16 read),
+   1 trigger, 1 sequence.
+
    Design rules the app follows:
      - The app calls ONLY stored procedures (sp_*), by name. There is no SQL text in C#.
-     - Read procedures SELECT from the vw_* views; write procedures change the tables.
+     - Read procedures SELECT only from the vw_* views, with ONE exception:
+       sp_GetAdminForLogin reads dbo.Admins directly, because it must return the
+       password hash and no view ever exposes the hash. (Proof:
+       sys.sql_expression_dependencies lists no other read procedure that
+       references a table.) Write procedures change the tables.
+     - The app login (invtracker_app, see security.sql) can only EXECUTE the procedures.
+       It has no SELECT right on any table or view; the procedures reach them
+       through ownership chaining.
      - Business errors use THROW with numbers 50001-50099:
          50001 not found          50002 duplicate        50003 not enough stock
          50004 in use             50005 invalid input    50006 product archived
@@ -64,7 +74,9 @@ GO
              (it is printed on the delivery note or receipt), so it gets a
              real UNIQUE constraint.
    Limits  : 1001 to 999999, no cycling (the number must never repeat),
-             NO CACHE so a server restart leaves no gaps.
+             NO CACHE so a server restart does not skip numbers. A movement
+             that is rolled back still uses up its number, so a gap in the
+             slip numbers is possible and harmless.
    Used by : DF_StockTransactions_ReferenceNo (default of the column).
    --------------------------------------------------------------------- */
 CREATE SEQUENCE dbo.seq_StockTransactionRef
@@ -162,7 +174,10 @@ CREATE TABLE dbo.Suppliers
 GO
 
 /* ---------------------------------------------------------------------
-   Locations: places where stock is kept (warehouse, shelves, ...).
+   Locations: where a movement happened (receiving bay, front store, shelf).
+   Stock is tracked per product, as one figure for the whole shop, by design
+   for a single-site store. The database does not answer "how many of this
+   product are on Shelf A"; it records where each movement took place.
    --------------------------------------------------------------------- */
 CREATE TABLE dbo.Locations
 (
@@ -308,7 +323,7 @@ GO
    All products with category, supplier, stock value and stock status.
    Includes archived products; the read procedures filter on IsActive.
    StockStatus: OUT (stock 0), LOW (stock <= reorder level), OK.
-   Used by : sp_GetProducts, sp_GetProduct, sp_GetDashboardSummary.
+   Used by : sp_GetProducts, sp_GetProduct, sp_GetProductStatusCounts, sp_GetDashboardSummary.
    --------------------------------------------------------------------- */
 CREATE VIEW dbo.vw_InventoryOverview
 AS
@@ -341,6 +356,8 @@ GO
    ShortBy = ReorderLevel - CurrentStock. It is 0 when the stock is exactly
    at the reorder level (status LOW, nothing missing yet) and equals the
    reorder level when the product is OUT.
+   UnitPrice is the current price. RestockCost = ShortBy x UnitPrice: what it
+   costs to buy the missing units at that price (0 when ShortBy is 0).
    Used by : sp_GetLowStockAlerts.
    --------------------------------------------------------------------- */
 CREATE VIEW dbo.vw_LowStockAlerts
@@ -357,7 +374,9 @@ SELECT  p.Id            AS ProductId,
         p.CurrentStock,
         p.ReorderLevel,
         p.ReorderLevel - p.CurrentStock AS ShortBy,
-        CAST(CASE WHEN p.CurrentStock = 0 THEN 'OUT' ELSE 'LOW' END AS VARCHAR(3)) AS StockStatus
+        CAST(CASE WHEN p.CurrentStock = 0 THEN 'OUT' ELSE 'LOW' END AS VARCHAR(3)) AS StockStatus,
+        p.UnitPrice,
+        CAST((p.ReorderLevel - p.CurrentStock) * p.UnitPrice AS DECIMAL(18,2))     AS RestockCost
 FROM    dbo.Products   AS p
 JOIN    dbo.Categories AS c ON c.Id = p.CategoryId
 LEFT JOIN dbo.Suppliers AS s ON s.Id = p.SupplierId
@@ -369,7 +388,8 @@ GO
    vw_TransactionHistory
    The full stock ledger with readable names and the slip number.
    SignedQuantity is + for stock added and - for stock removed.
-   Used by : sp_GetTransactionHistory, sp_GetRecentMovements.
+   Used by : sp_GetTransactionHistory, sp_GetTransactionTotals, sp_GetRecentMovements,
+             sp_GetDashboardSummary.
    --------------------------------------------------------------------- */
 CREATE VIEW dbo.vw_TransactionHistory
 AS
@@ -455,7 +475,7 @@ GO
    vw_AdminList
    Admin list for the screen, with the active flag.
    Deliberately leaves out PasswordHash.
-   Used by : sp_GetAdmins.
+   Used by : sp_GetAdmins, sp_GetAdminStatus.
    --------------------------------------------------------------------- */
 CREATE VIEW dbo.vw_AdminList
 AS
@@ -483,6 +503,26 @@ SELECT  c.Id   AS CategoryId,
 FROM    dbo.Categories AS c
 LEFT JOIN dbo.Products AS p ON p.CategoryId = c.Id AND p.IsActive = 1
 GROUP BY c.Id, c.Name;
+GO
+
+/* ---------------------------------------------------------------------
+   vw_DailyStockFlow
+   One row per calendar day that has at least one movement, summed from
+   the ledger: units received (IN), units removed (OUT), the net change
+   from stock counts (ADJUSTMENT, can be negative) and the number of
+   movements. Counts are 0, never NULL. Days with no movement have no
+   row here; sp_GetStockFlow fills them in.
+   Used by : sp_GetStockFlow.
+   --------------------------------------------------------------------- */
+CREATE VIEW dbo.vw_DailyStockFlow
+AS
+SELECT  CAST(t.CreatedAt AS DATE) AS [Day],
+        CAST(ISNULL(SUM(CASE WHEN t.ChangeType = 'IN'         THEN t.QuantityChanged ELSE 0 END), 0) AS INT) AS StockIn,
+        CAST(ISNULL(SUM(CASE WHEN t.ChangeType = 'OUT'        THEN t.QuantityChanged ELSE 0 END), 0) AS INT) AS StockOut,
+        CAST(ISNULL(SUM(CASE WHEN t.ChangeType = 'ADJUSTMENT' THEN t.StockAfter - t.StockBefore ELSE 0 END), 0) AS INT) AS AdjustNet,
+        COUNT(*) AS Movements
+FROM    dbo.StockTransactions AS t
+GROUP BY CAST(t.CreatedAt AS DATE);
 GO
 
 
@@ -560,7 +600,9 @@ GO
    sp_GetAdminForLogin
    Purpose : Fetch one admin (with password hash and active flag) so the
              app can check the password and refuse disabled accounts.
-             Read-only.
+             Read-only. The ONE read procedure that reads a table (dbo.Admins)
+             instead of a view: it must return PasswordHash, and no view ever
+             exposes the hash.
    Params  : @Email
    Result  : 0 or 1 row: Id, FullName, Email, PasswordHash, IsActive
    Errors  : none
@@ -598,6 +640,28 @@ BEGIN
 END
 GO
 
+/* ---------------------------------------------------------------------
+   sp_GetAdminStatus
+   Purpose : Tell whether an admin still exists and is active. The app asks
+             this to sign out a deactivated admin whose session is still
+             open. Never returns the password hash. Read-only.
+   Params  : @AdminId
+   Result  : 0 or 1 row: AdminId, IsActive (no row = the admin does not exist)
+   Errors  : none
+   Called by: AdminRepository.GetStatusAsync, run by the cookie check and the
+              Blazor circuit revalidation in Program.cs (about once a minute)
+   --------------------------------------------------------------------- */
+CREATE PROCEDURE dbo.sp_GetAdminStatus
+    @AdminId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT AdminId, IsActive
+    FROM   dbo.vw_AdminList
+    WHERE  AdminId = @AdminId;
+END
+GO
 /* ---------------------------------------------------------------------
    sp_SetAdminActive
    Purpose : Disable (0) or re-enable (1) an admin account.
@@ -762,6 +826,52 @@ BEGIN
 END
 GO
 
+/* ---------------------------------------------------------------------
+   sp_GetProductStatusCounts
+   Purpose : The numbers on the Products status tabs, for the current
+             search, category and supplier filters. Read-only.
+             AllActive = active products; InStock, Low and OutOfStock split
+             the active ones by stock status (OK, LOW, OUT), so
+             AllActive = InStock + Low + OutOfStock. Archived counts the
+             archived products that match the same filters.
+   Params  : @Search      text in the SKU or the product name (optional;
+                          % _ [ and \ are matched literally)
+             @CategoryId, @SupplierId  (optional)
+   Result  : one row: AllActive, InStock, Low, OutOfStock, Archived
+             (0 when nothing matches)
+   Errors  : 50005 search text too long
+   Called by: ProductRepository.GetStatusCountsAsync on Products (tab counts)
+   --------------------------------------------------------------------- */
+CREATE PROCEDURE dbo.sp_GetProductStatusCounts
+    @Search     NVARCHAR(151) = NULL,
+    @CategoryId INT           = NULL,
+    @SupplierId INT           = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @ws NVARCHAR(10) = CONCAT(CHAR(9), CHAR(10), CHAR(13), CHAR(32), NCHAR(160));  -- whitespace to strip
+    DECLARE @Like NVARCHAR(500) = NULL;
+
+    SET @Search = NULLIF(TRIM(@ws FROM @Search), N'');
+
+    IF LEN(@Search) > 150
+        THROW 50005, 'Search text is too long (max 150 characters).', 1;
+
+    IF @Search IS NOT NULL
+        SET @Like = N'%' + REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[') + N'%';
+
+    SELECT  ISNULL(SUM(CASE WHEN IsActive = 1 THEN 1 ELSE 0 END), 0)                          AS AllActive,
+            ISNULL(SUM(CASE WHEN IsActive = 1 AND StockStatus = 'OK'  THEN 1 ELSE 0 END), 0)  AS InStock,
+            ISNULL(SUM(CASE WHEN IsActive = 1 AND StockStatus = 'LOW' THEN 1 ELSE 0 END), 0)  AS Low,
+            ISNULL(SUM(CASE WHEN IsActive = 1 AND StockStatus = 'OUT' THEN 1 ELSE 0 END), 0)  AS OutOfStock,
+            ISNULL(SUM(CASE WHEN IsActive = 0 THEN 1 ELSE 0 END), 0)                          AS Archived
+    FROM    dbo.vw_InventoryOverview
+    WHERE   (@Like IS NULL OR SKU LIKE @Like ESCAPE N'\' OR ProductName LIKE @Like ESCAPE N'\')
+      AND   (@CategoryId IS NULL OR CategoryId = @CategoryId)
+      AND   (@SupplierId IS NULL OR SupplierId = @SupplierId)
+    OPTION (RECOMPILE);
+END
+GO
 /* ---------------------------------------------------------------------
    sp_AddProduct
    Purpose : Add a product. If @InitialStock > 0 it also writes an 'IN'
@@ -1174,7 +1284,8 @@ GO
              supplier contact. OUT products come first, then the biggest
              shortfall. Read-only.
    Params  : none
-   Result  : vw_LowStockAlerts columns, ordered OUT first, ShortBy DESC, ProductName
+   Result  : vw_LowStockAlerts columns (including UnitPrice and RestockCost =
+             ShortBy x UnitPrice), ordered OUT first, ShortBy DESC, ProductName
    Errors  : none
    Called by: StockRepository.GetLowStockAsync on Low stock, the Dashboard
               Needs reorder panel and the sidebar badge
@@ -1185,7 +1296,7 @@ BEGIN
     SET NOCOUNT ON;
 
     SELECT ProductId, SKU, ProductName, CategoryName, SupplierId, SupplierName, SupplierContact,
-           SupplierEmail, SupplierPhone, CurrentStock, ReorderLevel, ShortBy, StockStatus
+           SupplierEmail, SupplierPhone, CurrentStock, ReorderLevel, ShortBy, StockStatus, UnitPrice, RestockCost
     FROM   dbo.vw_LowStockAlerts
     ORDER BY CASE StockStatus WHEN 'OUT' THEN 0 ELSE 1 END, ShortBy DESC, ProductName, ProductId;
 END
@@ -1264,6 +1375,67 @@ END
 GO
 
 /* ---------------------------------------------------------------------
+   sp_GetTransactionTotals
+   Purpose : The summary line above the Stock movements table: totals for
+             every row that matches the filters (all pages, not just the
+             visible one). Same filters and the same rules as
+             sp_GetTransactionHistory, without paging. Read-only.
+   Params  : @Search      text in the SKU, product name, notes or reference
+                          number (optional; % _ [ and \ are matched literally)
+             @ChangeType  'IN', 'OUT' or 'ADJUSTMENT' (optional)
+             @ProductId, @LocationId   (optional)
+             @FromDate, @ToDate        both days included (optional)
+   Result  : one row: InUnits, InCount, OutUnits, OutCount, AdjustNet
+             (signed, can be negative), AdjustCount, Movements (all matching
+             rows). Every number is 0 when nothing matches.
+   Errors  : 50005 bad change type, search text too long, @FromDate after @ToDate
+   Called by: StockRepository.GetTransactionTotalsAsync on Stock movements
+   --------------------------------------------------------------------- */
+CREATE PROCEDURE dbo.sp_GetTransactionTotals
+    @Search     NVARCHAR(151) = NULL,
+    @ChangeType VARCHAR(11)   = NULL,
+    @ProductId  INT           = NULL,
+    @LocationId INT           = NULL,
+    @FromDate   DATE          = NULL,
+    @ToDate     DATE          = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @ws NVARCHAR(10) = CONCAT(CHAR(9), CHAR(10), CHAR(13), CHAR(32), NCHAR(160));  -- whitespace to strip
+    DECLARE @Like NVARCHAR(500) = NULL;
+
+    SET @Search     = NULLIF(TRIM(@ws FROM @Search), N'');
+    SET @ChangeType = NULLIF(UPPER(TRIM(@ws FROM @ChangeType)), N'');
+
+    IF LEN(@Search) > 150
+        THROW 50005, 'Search text is too long (max 150 characters).', 1;
+    IF @ChangeType IS NOT NULL AND @ChangeType NOT IN ('IN', 'OUT', 'ADJUSTMENT')
+        THROW 50005, 'Change type must be IN, OUT or ADJUSTMENT.', 1;
+    IF @FromDate IS NOT NULL AND @ToDate IS NOT NULL AND @FromDate > @ToDate
+        THROW 50005, 'The from date cannot be after the to date.', 1;
+
+    IF @Search IS NOT NULL
+        SET @Like = N'%' + REPLACE(REPLACE(REPLACE(REPLACE(@Search, N'\', N'\\'), N'%', N'\%'), N'_', N'\_'), N'[', N'\[') + N'%';
+
+    SELECT  ISNULL(SUM(CASE WHEN ChangeType = 'IN'         THEN QuantityChanged ELSE 0 END), 0) AS InUnits,
+            ISNULL(SUM(CASE WHEN ChangeType = 'IN'         THEN 1 ELSE 0 END), 0)               AS InCount,
+            ISNULL(SUM(CASE WHEN ChangeType = 'OUT'        THEN QuantityChanged ELSE 0 END), 0) AS OutUnits,
+            ISNULL(SUM(CASE WHEN ChangeType = 'OUT'        THEN 1 ELSE 0 END), 0)               AS OutCount,
+            ISNULL(SUM(CASE WHEN ChangeType = 'ADJUSTMENT' THEN SignedQuantity ELSE 0 END), 0)  AS AdjustNet,
+            ISNULL(SUM(CASE WHEN ChangeType = 'ADJUSTMENT' THEN 1 ELSE 0 END), 0)               AS AdjustCount,
+            COUNT(*)                                                                     AS Movements
+    FROM    dbo.vw_TransactionHistory
+    WHERE   (@Like IS NULL OR SKU LIKE @Like ESCAPE N'\' OR ProductName LIKE @Like ESCAPE N'\'
+                           OR Notes LIKE @Like ESCAPE N'\' OR ReferenceNo LIKE @Like ESCAPE N'\')
+      AND   (@ChangeType IS NULL OR ChangeType = @ChangeType)
+      AND   (@ProductId  IS NULL OR ProductId  = @ProductId)
+      AND   (@LocationId IS NULL OR LocationId = @LocationId)
+      AND   (@FromDate   IS NULL OR CreatedAt >= @FromDate)
+      AND   (@ToDate     IS NULL OR CAST(CreatedAt AS DATE) <= @ToDate)
+    OPTION (RECOMPILE);
+END
+GO
+/* ---------------------------------------------------------------------
    sp_GetRecentMovements
    Purpose : The latest stock movements, newest first. Read-only.
    Params  : @Count  how many rows, 1 to 100 (default 8)
@@ -1310,8 +1482,51 @@ END
 GO
 
 /* ---------------------------------------------------------------------
+   sp_GetStockFlow
+   Purpose : Units in, units out and net count changes per day for the
+             Stock flow chart on the Dashboard. Returns one row for EVERY
+             day of the period, today included. A day with no movement
+             shows 0 in every column. Read-only.
+             The days are counted from the server's date today, so the
+             rows change as time passes.
+   Params  : @Days  how many days to return, 1 to 90 (default 14)
+   Result  : @Days rows, oldest first: Day, StockIn, StockOut, AdjustNet,
+             Movements (reads vw_DailyStockFlow)
+   Errors  : 50005 @Days is missing or outside 1 to 90
+   Called by: DashboardRepository.GetStockFlowAsync on Dashboard (Stock flow)
+   --------------------------------------------------------------------- */
+CREATE PROCEDURE dbo.sp_GetStockFlow
+    @Days INT = 14
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @Days IS NULL OR @Days < 1 OR @Days > 90
+        THROW 50005, 'Days must be from 1 to 90.', 1;
+
+    DECLARE @Today DATE = CAST(SYSDATETIME() AS DATE);
+
+    -- A small counting list 0, 1, 2, ... @Days - 1 (at most 90 steps, under the default limit of 100).
+    WITH n AS
+    (
+        SELECT 0 AS i
+        UNION ALL
+        SELECT i + 1 FROM n WHERE i + 1 < @Days
+    )
+    SELECT  d.[Day],
+            ISNULL(f.StockIn,   0) AS StockIn,
+            ISNULL(f.StockOut,  0) AS StockOut,
+            ISNULL(f.AdjustNet, 0) AS AdjustNet,
+            ISNULL(f.Movements, 0) AS Movements
+    FROM    (SELECT DATEADD(DAY, -i, @Today) AS [Day] FROM n) AS d
+    LEFT JOIN dbo.vw_DailyStockFlow AS f ON f.[Day] = d.[Day]
+    ORDER BY d.[Day];
+END
+GO
+/* ---------------------------------------------------------------------
    sp_GetDashboardSummary
-   Purpose : Headline numbers for the dashboard. Read-only.
+   Purpose : Headline numbers for the dashboard. Read-only. Reads only
+             views (vw_InventoryOverview and vw_TransactionHistory).
              Product figures count ACTIVE products only.
              LowStockCount counts products that need reordering: LOW plus
              OUT (so it is larger than the number of LOW products alone).
@@ -1332,7 +1547,7 @@ BEGIN
             CAST(ISNULL(SUM(o.StockValue), 0) AS DECIMAL(18,2))             AS TotalInventoryValue,
             ISNULL(SUM(CASE WHEN o.StockStatus IN ('LOW', 'OUT') THEN 1 ELSE 0 END), 0) AS LowStockCount,
             ISNULL(SUM(CASE WHEN o.StockStatus = 'OUT' THEN 1 ELSE 0 END), 0)           AS OutOfStockCount,
-            (SELECT COUNT(*) FROM dbo.StockTransactions
+            (SELECT COUNT(*) FROM dbo.vw_TransactionHistory
              WHERE CreatedAt >= DATEADD(DAY, -7, SYSDATETIME()))            AS MovementsLast7Days
     FROM    dbo.vw_InventoryOverview AS o
     WHERE   o.IsActive = 1;

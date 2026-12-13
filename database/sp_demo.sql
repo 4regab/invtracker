@@ -46,6 +46,8 @@ BEGIN TRANSACTION;
     EXEC dbo.sp_ChangeAdminPassword @AdminId = @aid, @NewPasswordHash = N'another-demo-hash';
     PRINT N'   after deactivating Demo Admin and changing the password:';
     EXEC dbo.sp_GetAdmins;
+    PRINT N'   sp_GetAdminStatus for Demo Admin (IsActive = 0 means the app signs this admin out):';
+    EXEC dbo.sp_GetAdminStatus @AdminId = @aid;
 ROLLBACK TRANSACTION;
 GO
 
@@ -130,7 +132,7 @@ PRINT N'5. REPORTS (read-only procedures)';
 PRINT N'=====================================================================';
 GO
 
-PRINT N'>> sp_GetLowStockAlerts - OUT first, then the biggest shortfall, with the supplier contact';
+PRINT N'>> sp_GetLowStockAlerts - OUT first, then the biggest shortfall, with the supplier contact, UnitPrice and RestockCost (= ShortBy x UnitPrice)';
 EXEC dbo.sp_GetLowStockAlerts;
 
 PRINT N'>> sp_GetTransactionHistory - search "delivery", page 1 of size 5 (TotalCount = all matching rows)';
@@ -139,11 +141,35 @@ EXEC dbo.sp_GetTransactionHistory @Search = N'delivery', @ChangeType = 'IN', @Pa
 PRINT N'>> sp_GetTransactionHistory - only ADJUSTMENT rows, all pages (@PageSize = 0 returns every row, used by the CSV export)';
 EXEC dbo.sp_GetTransactionHistory @ChangeType = 'ADJUSTMENT', @PageSize = 0;
 
+PRINT N'>> sp_GetTransactionTotals - the summary line of the Stock movements screen: same filters as sp_GetTransactionHistory, no paging (all matching rows)';
+EXEC dbo.sp_GetTransactionTotals @Search = N'delivery', @ChangeType = 'IN';
+
+PRINT N'>> sp_GetTransactionTotals - no filter at all (the whole ledger)';
+EXEC dbo.sp_GetTransactionTotals;
+
 PRINT N'>> sp_GetRecentMovements @Count = 3 - the dashboard feed';
 EXEC dbo.sp_GetRecentMovements @Count = 3;
 
 PRINT N'>> sp_GetStockValueByCategory - the dashboard chart';
 EXEC dbo.sp_GetStockValueByCategory;
+
+PRINT N'>> sp_GetStockFlow @Days = 7 - the dashboard Stock flow chart: one row for EVERY day, oldest first; a day with no movement shows 0';
+EXEC dbo.sp_GetStockFlow @Days = 7;
+
+PRINT N'>> sp_GetStockFlow, POSITIONAL, default 14 days: EXEC dbo.sp_GetStockFlow;  (summarised here: row count, first day, last day)';
+DECLARE @flow TABLE ([Day] DATE, StockIn INT, StockOut INT, AdjustNet INT, Movements INT);
+INSERT @flow EXEC dbo.sp_GetStockFlow;
+SELECT COUNT(*) AS Rows, MIN([Day]) AS FirstDay, MAX([Day]) AS LastDay, SUM(Movements) AS Movements FROM @flow;
+
+PRINT N'>> sp_GetProductStatusCounts - the tab counts of the Products screen (all active, in stock, low, out, archived)';
+EXEC dbo.sp_GetProductStatusCounts;
+
+PRINT N'>> sp_GetProductStatusCounts @Search = ''ham'' - the same counts for a search; the screen passes the same filters as sp_GetProducts';
+EXEC dbo.sp_GetProductStatusCounts @Search = N'ham';
+
+PRINT N'>> sp_GetAdminStatus, POSITIONAL: EXEC dbo.sp_GetAdminStatus 1;  - used to sign out a deactivated admin (no row = admin does not exist)';
+EXEC dbo.sp_GetAdminStatus 1;
+EXEC dbo.sp_GetAdminStatus @AdminId = 999999;
 
 PRINT N'>> sp_GetDashboardSummary - the dashboard cards (LowStockCount = LOW + OUT)';
 EXEC dbo.sp_GetDashboardSummary;
@@ -206,6 +232,24 @@ PRINT N'>> 50006 archived product: IN 1 on an archived product';
 DECLARE @arch INT = (SELECT TOP (1) ProductId FROM dbo.vw_InventoryOverview WHERE IsActive = 0 ORDER BY ProductId);
 BEGIN TRY
     EXEC dbo.sp_RecordStockMovement @ProductId = @arch, @LocationId = 1, @AdminId = 1, @ChangeType = 'IN', @Quantity = 1;
+END TRY
+BEGIN CATCH
+    PRINT CONCAT(N'   error ', ERROR_NUMBER(), N': ', ERROR_MESSAGE());
+END CATCH
+GO
+
+PRINT N'>> 50005 invalid input: sp_GetStockFlow @Days = 0 (allowed: 1 to 90)';
+BEGIN TRY
+    EXEC dbo.sp_GetStockFlow @Days = 0;
+END TRY
+BEGIN CATCH
+    PRINT CONCAT(N'   error ', ERROR_NUMBER(), N': ', ERROR_MESSAGE());
+END CATCH
+GO
+
+PRINT N'>> 50005 invalid input: sp_GetTransactionTotals with a from date after the to date';
+BEGIN TRY
+    EXEC dbo.sp_GetTransactionTotals @FromDate = '2026-02-01', @ToDate = '2026-01-01';
 END TRY
 BEGIN CATCH
     PRINT CONCAT(N'   error ', ERROR_NUMBER(), N': ', ERROR_MESSAGE());

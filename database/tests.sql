@@ -55,7 +55,7 @@ DECLARE @rc TABLE (TransactionId INT, ReferenceNo VARCHAR(9), CreatedAt DATETIME
                    ChangeType VARCHAR(10), QuantityChanged INT, SignedQuantity INT, StockBefore INT, StockAfter INT, Notes NVARCHAR(500));
 DECLARE @lw TABLE (ProductId INT, SKU NVARCHAR(50), ProductName NVARCHAR(150), CategoryName NVARCHAR(100), SupplierId INT,
                    SupplierName NVARCHAR(150), SupplierContact NVARCHAR(100), SupplierEmail NVARCHAR(255), SupplierPhone NVARCHAR(30),
-                   CurrentStock INT, ReorderLevel INT, ShortBy INT, StockStatus VARCHAR(3));
+                   CurrentStock INT, ReorderLevel INT, ShortBy INT, StockStatus VARCHAR(3), UnitPrice DECIMAL(12,2), RestockCost DECIMAL(18,2));
 DECLARE @sv TABLE (CategoryId INT, CategoryName NVARCHAR(100), ActiveProducts INT, Units INT, StockValue DECIMAL(18,2));
 DECLARE @d  TABLE (TotalActiveProducts INT, TotalStockUnits INT, TotalInventoryValue DECIMAL(18,2),
                    LowStockCount INT, OutOfStockCount INT, MovementsLast7Days INT);
@@ -67,6 +67,16 @@ DECLARE @lo TABLE (LocationId INT, Name NVARCHAR(100), Section NVARCHAR(100), Tr
 DECLARE @e1 NVARCHAR(4000), @e2 NVARCHAR(4000), @e3 NVARCHAR(4000);
 DECLARE @ids TABLE (Id INT);
 DECLARE @mv TABLE (TransactionId INT, StockBefore INT, StockAfter INT, ReferenceNo VARCHAR(9));
+-- v3 reporting procedures
+DECLARE @sf TABLE ([Day] DATE, StockIn INT, StockOut INT, AdjustNet INT, Movements INT);
+DECLARE @sfo TABLE (Seq INT IDENTITY(1,1), [Day] DATE, StockIn INT, StockOut INT, AdjustNet INT, Movements INT);  -- Seq records the order the rows came back in
+DECLARE @tt TABLE (InUnits INT, InCount INT, OutUnits INT, OutCount INT, AdjustNet INT, AdjustCount INT, Movements INT);
+DECLARE @sc TABLE (AllActive INT, InStock INT, Low INT, OutOfStock INT, Archived INT);
+DECLARE @as TABLE (AdminId INT, IsActive BIT);
+DECLARE @v3today DATE = CAST(SYSDATETIME() AS DATE);
+DECLARE @v3from  DATE = DATEADD(DAY, -30, CAST(SYSDATETIME() AS DATE));
+DECLARE @v3to    DATE = DATEADD(DAY, -10, CAST(SYSDATETIME() AS DATE));
+DECLARE @v3pid INT, @v3in0 INT, @v3out0 INT, @v3adj0 INT, @v3mov0 INT, @v3cur INT;
 
 /* =====================================================================
    PART A - tests outside a transaction (nothing is written)
@@ -415,6 +425,229 @@ BEGIN CATCH
     SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
 END CATCH
 INSERT @R VALUES (@n, CASE WHEN @en = 50005 THEN 1 ELSE 0 END);
+
+
+-- ---- A3d v3: vw_LowStockAlerts RestockCost, vw_DailyStockFlow, sp_GetStockFlow, sp_GetTransactionTotals,
+--            sp_GetProductStatusCounts, sp_GetAdminStatus (all read-only) ---------------------
+
+DELETE @lw; INSERT @lw EXEC dbo.sp_GetLowStockAlerts;
+
+SET @n = N'vw_LowStockAlerts: RestockCost = ShortBy x UnitPrice on every row, and UnitPrice is the product price'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM dbo.vw_LowStockAlerts) = 8 AND NOT EXISTS (SELECT 1 FROM dbo.vw_LowStockAlerts v JOIN dbo.Products p ON p.Id = v.ProductId WHERE v.UnitPrice <> p.UnitPrice OR v.RestockCost <> v.ShortBy * p.UnitPrice) THEN 1 ELSE 0 END);
+
+SET @n = N'vw_LowStockAlerts: UnitPrice is DECIMAL(12,2) and RestockCost is DECIMAL(18,2)'; INSERT @R VALUES (@n, CASE WHEN (SELECT precision FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.vw_LowStockAlerts') AND name = N'UnitPrice') = 12 AND (SELECT scale FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.vw_LowStockAlerts') AND name = N'UnitPrice') = 2 AND (SELECT precision FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.vw_LowStockAlerts') AND name = N'RestockCost') = 18 AND (SELECT scale FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.vw_LowStockAlerts') AND name = N'RestockCost') = 2 THEN 1 ELSE 0 END);
+
+SET @n = N'vw_LowStockAlerts: a product exactly at its reorder level has ShortBy 0 and RestockCost 0; an OUT product costs ReorderLevel x UnitPrice'; INSERT @R VALUES (@n, CASE WHEN NOT EXISTS (SELECT 1 FROM dbo.vw_LowStockAlerts WHERE (ShortBy = 0 AND RestockCost <> 0) OR (StockStatus = 'OUT' AND RestockCost <> ReorderLevel * UnitPrice)) THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetLowStockAlerts returns UnitPrice and RestockCost, and RestockCost = ShortBy x UnitPrice'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @lw) = 8 AND NOT EXISTS (SELECT 1 FROM @lw WHERE RestockCost <> ShortBy * UnitPrice) AND (SELECT SUM(RestockCost) FROM @lw) = (SELECT SUM((ReorderLevel - CurrentStock) * UnitPrice) FROM dbo.Products WHERE IsActive = 1 AND CurrentStock <= ReorderLevel) THEN 1 ELSE 0 END);
+
+SET @n = N'vw_DailyStockFlow: one row per day that has a movement, and no NULL in any column'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM dbo.vw_DailyStockFlow) = (SELECT COUNT(DISTINCT CAST(CreatedAt AS DATE)) FROM dbo.StockTransactions) AND NOT EXISTS (SELECT 1 FROM dbo.vw_DailyStockFlow WHERE [Day] IS NULL OR StockIn IS NULL OR StockOut IS NULL OR AdjustNet IS NULL OR Movements IS NULL) THEN 1 ELSE 0 END);
+
+SET @n = N'vw_DailyStockFlow: StockIn, StockOut, AdjustNet and Movements add up to the ledger (IN units, OUT units, net count changes, 150 rows)'; INSERT @R VALUES (@n, CASE WHEN (SELECT SUM(StockIn) FROM dbo.vw_DailyStockFlow) = (SELECT SUM(QuantityChanged) FROM dbo.StockTransactions WHERE ChangeType = 'IN') AND (SELECT SUM(StockOut) FROM dbo.vw_DailyStockFlow) = (SELECT SUM(QuantityChanged) FROM dbo.StockTransactions WHERE ChangeType = 'OUT') AND (SELECT SUM(AdjustNet) FROM dbo.vw_DailyStockFlow) = (SELECT SUM(StockAfter - StockBefore) FROM dbo.StockTransactions WHERE ChangeType = 'ADJUSTMENT') AND (SELECT SUM(Movements) FROM dbo.vw_DailyStockFlow) = 150 THEN 1 ELSE 0 END);
+
+SET @n = N'vw_DailyStockFlow: every day matches a direct GROUP BY over the ledger'; INSERT @R VALUES (@n, CASE WHEN NOT EXISTS (SELECT 1 FROM dbo.vw_DailyStockFlow f WHERE f.StockIn <> (SELECT ISNULL(SUM(QuantityChanged), 0) FROM dbo.StockTransactions t WHERE CAST(t.CreatedAt AS DATE) = f.[Day] AND t.ChangeType = 'IN') OR f.StockOut <> (SELECT ISNULL(SUM(QuantityChanged), 0) FROM dbo.StockTransactions t WHERE CAST(t.CreatedAt AS DATE) = f.[Day] AND t.ChangeType = 'OUT') OR f.AdjustNet <> (SELECT ISNULL(SUM(StockAfter - StockBefore), 0) FROM dbo.StockTransactions t WHERE CAST(t.CreatedAt AS DATE) = f.[Day] AND t.ChangeType = 'ADJUSTMENT') OR f.Movements <> (SELECT COUNT(*) FROM dbo.StockTransactions t WHERE CAST(t.CreatedAt AS DATE) = f.[Day])) THEN 1 ELSE 0 END);
+
+DELETE @sfo; INSERT @sfo ([Day], StockIn, StockOut, AdjustNet, Movements) EXEC dbo.sp_GetStockFlow;
+
+SET @n = N'sp_GetStockFlow default: 14 rows, one per day, ending today, returned oldest first (each row is the day after the row before it)'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sfo) = 14 AND (SELECT [Day] FROM @sfo WHERE Seq = 1) = DATEADD(DAY, -13, CAST(SYSDATETIME() AS DATE)) AND (SELECT [Day] FROM @sfo WHERE Seq = 14) = CAST(SYSDATETIME() AS DATE) AND NOT EXISTS (SELECT 1 FROM @sfo a JOIN @sfo b ON b.Seq = a.Seq + 1 WHERE b.[Day] <> DATEADD(DAY, 1, a.[Day])) THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetStockFlow 14 days: the flow sums equal the ledger sums for the same days'; INSERT @R VALUES (@n, CASE WHEN (SELECT SUM(StockIn) FROM @sfo) = (SELECT ISNULL(SUM(QuantityChanged), 0) FROM dbo.StockTransactions WHERE ChangeType = 'IN' AND CAST(CreatedAt AS DATE) >= DATEADD(DAY, -13, CAST(SYSDATETIME() AS DATE))) AND (SELECT SUM(StockOut) FROM @sfo) = (SELECT ISNULL(SUM(QuantityChanged), 0) FROM dbo.StockTransactions WHERE ChangeType = 'OUT' AND CAST(CreatedAt AS DATE) >= DATEADD(DAY, -13, CAST(SYSDATETIME() AS DATE))) AND (SELECT SUM(AdjustNet) FROM @sfo) = (SELECT ISNULL(SUM(StockAfter - StockBefore), 0) FROM dbo.StockTransactions WHERE ChangeType = 'ADJUSTMENT' AND CAST(CreatedAt AS DATE) >= DATEADD(DAY, -13, CAST(SYSDATETIME() AS DATE))) AND (SELECT SUM(Movements) FROM @sfo) = (SELECT COUNT(*) FROM dbo.StockTransactions WHERE CAST(CreatedAt AS DATE) >= DATEADD(DAY, -13, CAST(SYSDATETIME() AS DATE))) THEN 1 ELSE 0 END);
+
+DELETE @sf; INSERT @sf EXEC dbo.sp_GetStockFlow @Days = 90;
+
+SET @n = N'sp_GetStockFlow @Days = 90: 90 rows, and the sums equal the ledger sums for the same 90 days'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sf) = 90 AND (SELECT SUM(Movements) FROM @sf) = (SELECT COUNT(*) FROM dbo.StockTransactions WHERE CAST(CreatedAt AS DATE) >= DATEADD(DAY, -89, CAST(SYSDATETIME() AS DATE))) AND (SELECT SUM(StockIn) FROM @sf) = (SELECT ISNULL(SUM(QuantityChanged), 0) FROM dbo.StockTransactions WHERE ChangeType = 'IN' AND CAST(CreatedAt AS DATE) >= DATEADD(DAY, -89, CAST(SYSDATETIME() AS DATE))) THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetStockFlow: days with no movement are present and show 0 in every column (rows with Movements 0 = 90 - days that have a ledger row, and at least one such day exists)'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sf WHERE Movements = 0) = 90 - (SELECT COUNT(DISTINCT CAST(CreatedAt AS DATE)) FROM dbo.StockTransactions WHERE CAST(CreatedAt AS DATE) >= DATEADD(DAY, -89, CAST(SYSDATETIME() AS DATE))) AND (SELECT COUNT(*) FROM @sf WHERE Movements = 0) >= 1 AND NOT EXISTS (SELECT 1 FROM @sf WHERE Movements = 0 AND (StockIn <> 0 OR StockOut <> 0 OR AdjustNet <> 0)) THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetStockFlow: no NULL in any column, and every day with movements matches vw_DailyStockFlow'; INSERT @R VALUES (@n, CASE WHEN NOT EXISTS (SELECT 1 FROM @sf WHERE [Day] IS NULL OR StockIn IS NULL OR StockOut IS NULL OR AdjustNet IS NULL OR Movements IS NULL) AND NOT EXISTS (SELECT 1 FROM @sf s JOIN dbo.vw_DailyStockFlow f ON f.[Day] = s.[Day] WHERE s.StockIn <> f.StockIn OR s.StockOut <> f.StockOut OR s.AdjustNet <> f.AdjustNet OR s.Movements <> f.Movements) THEN 1 ELSE 0 END);
+
+DELETE @sf; INSERT @sf EXEC dbo.sp_GetStockFlow @Days = 1;
+
+SET @n = N'sp_GetStockFlow @Days = 1: one row, today'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sf) = 1 AND (SELECT [Day] FROM @sf) = CAST(SYSDATETIME() AS DATE) THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetStockFlow @Days = 0 raises 50005'; SET @en = NULL; SET @em = NULL;
+BEGIN TRY
+    EXEC dbo.sp_GetStockFlow @Days = 0;
+END TRY
+BEGIN CATCH
+    SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
+END CATCH
+INSERT @R VALUES (@n, CASE WHEN @en = 50005 THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetStockFlow @Days = 91 raises 50005'; SET @en = NULL; SET @em = NULL;
+BEGIN TRY
+    EXEC dbo.sp_GetStockFlow @Days = 91;
+END TRY
+BEGIN CATCH
+    SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
+END CATCH
+INSERT @R VALUES (@n, CASE WHEN @en = 50005 AND @em LIKE N'%1 to 90%' THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetStockFlow @Days = -5 raises 50005'; SET @en = NULL; SET @em = NULL;
+BEGIN TRY
+    EXEC dbo.sp_GetStockFlow @Days = -5;
+END TRY
+BEGIN CATCH
+    SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
+END CATCH
+INSERT @R VALUES (@n, CASE WHEN @en = 50005 THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetStockFlow @Days = NULL raises 50005'; SET @en = NULL; SET @em = NULL;
+BEGIN TRY
+    EXEC dbo.sp_GetStockFlow @Days = NULL;
+END TRY
+BEGIN CATCH
+    SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
+END CATCH
+INSERT @R VALUES (@n, CASE WHEN @en = 50005 THEN 1 ELSE 0 END);
+
+DELETE @hx; INSERT @hx EXEC dbo.sp_GetTransactionHistory @PageSize = 0;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals;
+SET @n = N'sp_GetTransactionTotals (no filter): the totals equal the sums over every row sp_GetTransactionHistory returns for the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = (SELECT COUNT(*) FROM @hx) AND t.InUnits = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'IN'), 0) AND t.InCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'IN') AND t.OutUnits = ISNULL((SELECT -SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'OUT'), 0) AND t.OutCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'OUT') AND t.AdjustNet = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'ADJUSTMENT'), 0) AND t.AdjustCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'ADJUSTMENT') AND t.InCount + t.OutCount + t.AdjustCount = t.Movements) THEN 1 ELSE 0 END);
+
+DELETE @hx; INSERT @hx EXEC dbo.sp_GetTransactionHistory @ChangeType = 'OUT', @PageSize = 0;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @ChangeType = 'OUT';
+SET @n = N'sp_GetTransactionTotals (@ChangeType = OUT): the totals equal the sums over every row sp_GetTransactionHistory returns for the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = (SELECT COUNT(*) FROM @hx) AND t.InUnits = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'IN'), 0) AND t.InCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'IN') AND t.OutUnits = ISNULL((SELECT -SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'OUT'), 0) AND t.OutCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'OUT') AND t.AdjustNet = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'ADJUSTMENT'), 0) AND t.AdjustCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'ADJUSTMENT') AND t.InCount + t.OutCount + t.AdjustCount = t.Movements) THEN 1 ELSE 0 END);
+
+DELETE @hx; INSERT @hx EXEC dbo.sp_GetTransactionHistory @ChangeType = 'in', @PageSize = 0;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @ChangeType = 'in';
+SET @n = N'sp_GetTransactionTotals (@ChangeType = in (lower case)): the totals equal the sums over every row sp_GetTransactionHistory returns for the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = (SELECT COUNT(*) FROM @hx) AND t.InUnits = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'IN'), 0) AND t.InCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'IN') AND t.OutUnits = ISNULL((SELECT -SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'OUT'), 0) AND t.OutCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'OUT') AND t.AdjustNet = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'ADJUSTMENT'), 0) AND t.AdjustCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'ADJUSTMENT') AND t.InCount + t.OutCount + t.AdjustCount = t.Movements) THEN 1 ELSE 0 END);
+
+DELETE @hx; INSERT @hx EXEC dbo.sp_GetTransactionHistory @ChangeType = 'ADJUSTMENT', @PageSize = 0;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @ChangeType = 'ADJUSTMENT';
+SET @n = N'sp_GetTransactionTotals (@ChangeType = ADJUSTMENT): the totals equal the sums over every row sp_GetTransactionHistory returns for the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = (SELECT COUNT(*) FROM @hx) AND t.InUnits = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'IN'), 0) AND t.InCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'IN') AND t.OutUnits = ISNULL((SELECT -SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'OUT'), 0) AND t.OutCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'OUT') AND t.AdjustNet = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'ADJUSTMENT'), 0) AND t.AdjustCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'ADJUSTMENT') AND t.InCount + t.OutCount + t.AdjustCount = t.Movements) THEN 1 ELSE 0 END);
+
+DELETE @hx; INSERT @hx EXEC dbo.sp_GetTransactionHistory @Search = N'delivery', @PageSize = 0;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @Search = N'delivery';
+SET @n = N'sp_GetTransactionTotals (@Search = delivery): the totals equal the sums over every row sp_GetTransactionHistory returns for the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = (SELECT COUNT(*) FROM @hx) AND t.InUnits = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'IN'), 0) AND t.InCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'IN') AND t.OutUnits = ISNULL((SELECT -SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'OUT'), 0) AND t.OutCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'OUT') AND t.AdjustNet = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'ADJUSTMENT'), 0) AND t.AdjustCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'ADJUSTMENT') AND t.InCount + t.OutCount + t.AdjustCount = t.Movements) THEN 1 ELSE 0 END);
+
+DELETE @hx; INSERT @hx EXEC dbo.sp_GetTransactionHistory @ProductId = 1, @PageSize = 0;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @ProductId = 1;
+SET @n = N'sp_GetTransactionTotals (@ProductId = 1): the totals equal the sums over every row sp_GetTransactionHistory returns for the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = (SELECT COUNT(*) FROM @hx) AND t.InUnits = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'IN'), 0) AND t.InCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'IN') AND t.OutUnits = ISNULL((SELECT -SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'OUT'), 0) AND t.OutCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'OUT') AND t.AdjustNet = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'ADJUSTMENT'), 0) AND t.AdjustCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'ADJUSTMENT') AND t.InCount + t.OutCount + t.AdjustCount = t.Movements) THEN 1 ELSE 0 END);
+
+DELETE @hx; INSERT @hx EXEC dbo.sp_GetTransactionHistory @LocationId = 2, @PageSize = 0;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @LocationId = 2;
+SET @n = N'sp_GetTransactionTotals (@LocationId = 2): the totals equal the sums over every row sp_GetTransactionHistory returns for the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = (SELECT COUNT(*) FROM @hx) AND t.InUnits = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'IN'), 0) AND t.InCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'IN') AND t.OutUnits = ISNULL((SELECT -SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'OUT'), 0) AND t.OutCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'OUT') AND t.AdjustNet = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'ADJUSTMENT'), 0) AND t.AdjustCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'ADJUSTMENT') AND t.InCount + t.OutCount + t.AdjustCount = t.Movements) THEN 1 ELSE 0 END);
+
+DELETE @hx; INSERT @hx EXEC dbo.sp_GetTransactionHistory @FromDate = @v3from, @ToDate = @v3to, @PageSize = 0;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @FromDate = @v3from, @ToDate = @v3to;
+SET @n = N'sp_GetTransactionTotals (a date range (from 30 to 10 days ago)): the totals equal the sums over every row sp_GetTransactionHistory returns for the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = (SELECT COUNT(*) FROM @hx) AND t.InUnits = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'IN'), 0) AND t.InCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'IN') AND t.OutUnits = ISNULL((SELECT -SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'OUT'), 0) AND t.OutCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'OUT') AND t.AdjustNet = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'ADJUSTMENT'), 0) AND t.AdjustCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'ADJUSTMENT') AND t.InCount + t.OutCount + t.AdjustCount = t.Movements) THEN 1 ELSE 0 END);
+
+DELETE @hx; INSERT @hx EXEC dbo.sp_GetTransactionHistory @Search = N'sale', @ChangeType = 'OUT', @LocationId = 2, @FromDate = @v3from, @ToDate = @v3to, @PageSize = 0;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @Search = N'sale', @ChangeType = 'OUT', @LocationId = 2, @FromDate = @v3from, @ToDate = @v3to;
+SET @n = N'sp_GetTransactionTotals (search + type + place + dates together): the totals equal the sums over every row sp_GetTransactionHistory returns for the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = (SELECT COUNT(*) FROM @hx) AND t.InUnits = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'IN'), 0) AND t.InCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'IN') AND t.OutUnits = ISNULL((SELECT -SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'OUT'), 0) AND t.OutCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'OUT') AND t.AdjustNet = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'ADJUSTMENT'), 0) AND t.AdjustCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'ADJUSTMENT') AND t.InCount + t.OutCount + t.AdjustCount = t.Movements) THEN 1 ELSE 0 END);
+
+DELETE @hx; INSERT @hx EXEC dbo.sp_GetTransactionHistory @Search = N'zzzz-no-such-text', @PageSize = 0;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @Search = N'zzzz-no-such-text';
+SET @n = N'sp_GetTransactionTotals (a search that matches nothing): the totals equal the sums over every row sp_GetTransactionHistory returns for the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = (SELECT COUNT(*) FROM @hx) AND t.InUnits = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'IN'), 0) AND t.InCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'IN') AND t.OutUnits = ISNULL((SELECT -SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'OUT'), 0) AND t.OutCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'OUT') AND t.AdjustNet = ISNULL((SELECT SUM(SignedQuantity) FROM @hx WHERE ChangeType = 'ADJUSTMENT'), 0) AND t.AdjustCount = (SELECT COUNT(*) FROM @hx WHERE ChangeType = 'ADJUSTMENT') AND t.InCount + t.OutCount + t.AdjustCount = t.Movements) THEN 1 ELSE 0 END);
+
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals;
+
+SET @n = N'sp_GetTransactionTotals (no filter): equals a direct SUM over vw_TransactionHistory and the ledger (150 movements)'; INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM @tt t WHERE t.Movements = 150 AND t.Movements = (SELECT COUNT(*) FROM dbo.vw_TransactionHistory) AND t.InUnits = (SELECT SUM(QuantityChanged) FROM dbo.vw_TransactionHistory WHERE ChangeType = 'IN') AND t.OutUnits = (SELECT SUM(QuantityChanged) FROM dbo.vw_TransactionHistory WHERE ChangeType = 'OUT') AND t.AdjustNet = (SELECT SUM(SignedQuantity) FROM dbo.vw_TransactionHistory WHERE ChangeType = 'ADJUSTMENT') AND t.InUnits = (SELECT SUM(QuantityChanged) FROM dbo.StockTransactions WHERE ChangeType = 'IN') AND t.OutUnits = (SELECT SUM(QuantityChanged) FROM dbo.StockTransactions WHERE ChangeType = 'OUT')) THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetTransactionTotals (no filter): units in minus units out plus net adjustments = total stock on hand (every product starts its ledger at 0)'; INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM @tt t WHERE t.InUnits - t.OutUnits + t.AdjustNet = (SELECT SUM(CurrentStock) FROM dbo.Products)) THEN 1 ELSE 0 END);
+
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @Search = N'zzzz-no-such-text';
+
+SET @n = N'sp_GetTransactionTotals: a filter that matches nothing returns ONE row with every number 0 (not NULL)'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @tt) = 1 AND EXISTS (SELECT 1 FROM @tt WHERE InUnits = 0 AND InCount = 0 AND OutUnits = 0 AND OutCount = 0 AND AdjustNet = 0 AND AdjustCount = 0 AND Movements = 0) THEN 1 ELSE 0 END);
+
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals @Search = N'%';
+
+SET @n = N'sp_GetTransactionTotals: a % in the search text is matched literally (no note or product contains it)'; INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM @tt WHERE Movements = (SELECT COUNT(*) FROM dbo.vw_TransactionHistory WHERE SKU LIKE N'%\%%' ESCAPE N'\' OR ProductName LIKE N'%\%%' ESCAPE N'\' OR Notes LIKE N'%\%%' ESCAPE N'\' OR ReferenceNo LIKE N'%\%%' ESCAPE N'\')) THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetTransactionTotals with an unknown change type raises 50005'; SET @en = NULL; SET @em = NULL;
+BEGIN TRY
+    EXEC dbo.sp_GetTransactionTotals @ChangeType = 'ZZZ';
+END TRY
+BEGIN CATCH
+    SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
+END CATCH
+INSERT @R VALUES (@n, CASE WHEN @en = 50005 THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetTransactionTotals with a search longer than 150 characters raises 50005'; SET @en = NULL; SET @em = NULL;
+BEGIN TRY
+    SET @e1 = REPLICATE(N'x', 151); EXEC dbo.sp_GetTransactionTotals @Search = @e1;
+END TRY
+BEGIN CATCH
+    SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
+END CATCH
+INSERT @R VALUES (@n, CASE WHEN @en = 50005 AND @em LIKE N'%too long%' THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetTransactionTotals with @FromDate after @ToDate raises 50005'; SET @en = NULL; SET @em = NULL;
+BEGIN TRY
+    EXEC dbo.sp_GetTransactionTotals @FromDate = '2026-02-01', @ToDate = '2026-01-01';
+END TRY
+BEGIN CATCH
+    SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
+END CATCH
+INSERT @R VALUES (@n, CASE WHEN @en = 50005 AND @em LIKE N'%from date%' THEN 1 ELSE 0 END);
+
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts;
+
+SET @n = N'sp_GetProductStatusCounts (no filter): 38 active = 30 in stock + 6 low + 2 out, and 2 archived'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sc) = 1 AND EXISTS (SELECT 1 FROM @sc WHERE AllActive = 38 AND InStock = 30 AND Low = 6 AND OutOfStock = 2 AND Archived = 2 AND AllActive = InStock + Low + OutOfStock) THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetProductStatusCounts (no filter): equals the counts in vw_InventoryOverview'; INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM @sc s WHERE s.AllActive = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1) AND s.InStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OK') AND s.Low = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'LOW') AND s.OutOfStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OUT') AND s.Archived = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 0)) THEN 1 ELSE 0 END);
+
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts @CategoryId = 1;
+SET @n = N'sp_GetProductStatusCounts (a category): equals the counts over vw_InventoryOverview with the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sc) = 1 AND EXISTS (SELECT 1 FROM @sc s WHERE s.AllActive = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND CategoryId = 1) AND s.InStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OK' AND CategoryId = 1) AND s.Low = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'LOW' AND CategoryId = 1) AND s.OutOfStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OUT' AND CategoryId = 1) AND s.Archived = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 0 AND CategoryId = 1) AND s.AllActive = s.InStock + s.Low + s.OutOfStock) THEN 1 ELSE 0 END);
+
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts @SupplierId = 1;
+SET @n = N'sp_GetProductStatusCounts (a supplier): equals the counts over vw_InventoryOverview with the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sc) = 1 AND EXISTS (SELECT 1 FROM @sc s WHERE s.AllActive = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND SupplierId = 1) AND s.InStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OK' AND SupplierId = 1) AND s.Low = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'LOW' AND SupplierId = 1) AND s.OutOfStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OUT' AND SupplierId = 1) AND s.Archived = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 0 AND SupplierId = 1) AND s.AllActive = s.InStock + s.Low + s.OutOfStock) THEN 1 ELSE 0 END);
+
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts @Search = N'ham';
+SET @n = N'sp_GetProductStatusCounts (a search (ham)): equals the counts over vw_InventoryOverview with the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sc) = 1 AND EXISTS (SELECT 1 FROM @sc s WHERE s.AllActive = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND (SKU LIKE N'%ham%' OR ProductName LIKE N'%ham%')) AND s.InStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OK' AND (SKU LIKE N'%ham%' OR ProductName LIKE N'%ham%')) AND s.Low = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'LOW' AND (SKU LIKE N'%ham%' OR ProductName LIKE N'%ham%')) AND s.OutOfStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OUT' AND (SKU LIKE N'%ham%' OR ProductName LIKE N'%ham%')) AND s.Archived = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 0 AND (SKU LIKE N'%ham%' OR ProductName LIKE N'%ham%')) AND s.AllActive = s.InStock + s.Low + s.OutOfStock) THEN 1 ELSE 0 END);
+
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts @Search = N'  HT-  ';
+SET @n = N'sp_GetProductStatusCounts (a search (padded, any case)): equals the counts over vw_InventoryOverview with the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sc) = 1 AND EXISTS (SELECT 1 FROM @sc s WHERE s.AllActive = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND (SKU LIKE N'%HT-%' OR ProductName LIKE N'%HT-%')) AND s.InStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OK' AND (SKU LIKE N'%HT-%' OR ProductName LIKE N'%HT-%')) AND s.Low = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'LOW' AND (SKU LIKE N'%HT-%' OR ProductName LIKE N'%HT-%')) AND s.OutOfStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OUT' AND (SKU LIKE N'%HT-%' OR ProductName LIKE N'%HT-%')) AND s.Archived = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 0 AND (SKU LIKE N'%HT-%' OR ProductName LIKE N'%HT-%')) AND s.AllActive = s.InStock + s.Low + s.OutOfStock) THEN 1 ELSE 0 END);
+
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts @CategoryId = 2, @SupplierId = 1, @Search = N'a';
+SET @n = N'sp_GetProductStatusCounts (category + supplier + search): equals the counts over vw_InventoryOverview with the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sc) = 1 AND EXISTS (SELECT 1 FROM @sc s WHERE s.AllActive = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND CategoryId = 2 AND SupplierId = 1 AND (SKU LIKE N'%a%' OR ProductName LIKE N'%a%')) AND s.InStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OK' AND CategoryId = 2 AND SupplierId = 1 AND (SKU LIKE N'%a%' OR ProductName LIKE N'%a%')) AND s.Low = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'LOW' AND CategoryId = 2 AND SupplierId = 1 AND (SKU LIKE N'%a%' OR ProductName LIKE N'%a%')) AND s.OutOfStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OUT' AND CategoryId = 2 AND SupplierId = 1 AND (SKU LIKE N'%a%' OR ProductName LIKE N'%a%')) AND s.Archived = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 0 AND CategoryId = 2 AND SupplierId = 1 AND (SKU LIKE N'%a%' OR ProductName LIKE N'%a%')) AND s.AllActive = s.InStock + s.Low + s.OutOfStock) THEN 1 ELSE 0 END);
+
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts @Search = N'zzzz-no-such-product';
+SET @n = N'sp_GetProductStatusCounts (a search that matches nothing): equals the counts over vw_InventoryOverview with the same filter'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @sc) = 1 AND EXISTS (SELECT 1 FROM @sc s WHERE s.AllActive = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND SKU LIKE N'%zzzz-no-such-product%') AND s.InStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OK' AND SKU LIKE N'%zzzz-no-such-product%') AND s.Low = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'LOW' AND SKU LIKE N'%zzzz-no-such-product%') AND s.OutOfStock = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'OUT' AND SKU LIKE N'%zzzz-no-such-product%') AND s.Archived = (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 0 AND SKU LIKE N'%zzzz-no-such-product%') AND s.AllActive = s.InStock + s.Low + s.OutOfStock) THEN 1 ELSE 0 END);
+
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts @CategoryId = 1, @Search = N'ham';
+DELETE @pr; INSERT @pr EXEC dbo.sp_GetProducts @CategoryId = 1, @Search = N'ham', @IsActive = NULL;
+
+SET @n = N'sp_GetProductStatusCounts: the tab counts equal what sp_GetProducts lists for the same filter (all, OK, LOW, OUT, archived)'; INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM @sc s WHERE s.AllActive = (SELECT COUNT(*) FROM @pr WHERE IsActive = 1) AND s.InStock = (SELECT COUNT(*) FROM @pr WHERE IsActive = 1 AND StockStatus = 'OK') AND s.Low = (SELECT COUNT(*) FROM @pr WHERE IsActive = 1 AND StockStatus = 'LOW') AND s.OutOfStock = (SELECT COUNT(*) FROM @pr WHERE IsActive = 1 AND StockStatus = 'OUT') AND s.Archived = (SELECT COUNT(*) FROM @pr WHERE IsActive = 0)) THEN 1 ELSE 0 END);
+
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts;
+DELETE @pr; INSERT @pr EXEC dbo.sp_GetProducts @Status = 'LOW', @IsActive = 1;
+
+SET @n = N'sp_GetProductStatusCounts: Low equals the rows sp_GetProducts returns for @Status = LOW (the status the app now passes)'; INSERT @R VALUES (@n, CASE WHEN (SELECT Low FROM @sc) = (SELECT COUNT(*) FROM @pr) THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetProductStatusCounts with a search longer than 150 characters raises 50005'; SET @en = NULL; SET @em = NULL;
+BEGIN TRY
+    SET @e1 = REPLICATE(N'x', 151); EXEC dbo.sp_GetProductStatusCounts @Search = @e1;
+END TRY
+BEGIN CATCH
+    SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
+END CATCH
+INSERT @R VALUES (@n, CASE WHEN @en = 50005 AND @em LIKE N'%too long%' THEN 1 ELSE 0 END);
+
+DELETE @as; INSERT @as EXEC dbo.sp_GetAdminStatus @AdminId = 1;
+
+SET @n = N'sp_GetAdminStatus: an active admin returns one row (AdminId 1, IsActive 1) with exactly two columns and no password hash'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @as) = 1 AND EXISTS (SELECT 1 FROM @as WHERE AdminId = 1 AND IsActive = 1) AND (SELECT COUNT(*) FROM sys.dm_exec_describe_first_result_set_for_object(OBJECT_ID(N'dbo.sp_GetAdminStatus'), NULL)) = 2 THEN 1 ELSE 0 END);
+
+DELETE @as; INSERT @as EXEC dbo.sp_GetAdminStatus @AdminId = 999999;
+
+SET @n = N'sp_GetAdminStatus: an admin that does not exist returns no row (and no error)'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @as) = 0 THEN 1 ELSE 0 END);
+
+DELETE @as; INSERT @as EXEC dbo.sp_GetAdminStatus @AdminId = NULL;
+
+SET @n = N'sp_GetAdminStatus: NULL returns no row'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @as) = 0 THEN 1 ELSE 0 END);
+
+SET @n = N'Read procedures: sp_GetDashboardSummary references no table (it counts movements through vw_TransactionHistory)'; INSERT @R VALUES (@n, CASE WHEN NOT EXISTS (SELECT 1 FROM sys.sql_expression_dependencies d JOIN sys.objects o ON o.object_id = d.referenced_id WHERE d.referencing_id = OBJECT_ID(N'dbo.sp_GetDashboardSummary') AND o.type = 'U') AND EXISTS (SELECT 1 FROM sys.sql_expression_dependencies d WHERE d.referencing_id = OBJECT_ID(N'dbo.sp_GetDashboardSummary') AND d.referenced_id = OBJECT_ID(N'dbo.vw_TransactionHistory')) THEN 1 ELSE 0 END);
+
+SET @n = N'Read procedures: the ONLY sp_Get* procedure that references a table is sp_GetAdminForLogin (it must return the password hash)'; INSERT @R VALUES (@n, CASE WHEN NOT EXISTS (SELECT 1 FROM sys.procedures p WHERE p.name LIKE N'sp[_]Get%' AND p.name <> N'sp_GetAdminForLogin' AND EXISTS (SELECT 1 FROM sys.sql_expression_dependencies d JOIN sys.objects o ON o.object_id = d.referenced_id WHERE d.referencing_id = p.object_id AND o.type = 'U')) AND EXISTS (SELECT 1 FROM sys.sql_expression_dependencies d JOIN sys.objects o ON o.object_id = d.referenced_id WHERE d.referencing_id = OBJECT_ID(N'dbo.sp_GetAdminForLogin') AND o.name = N'Admins' AND o.type = 'U') THEN 1 ELSE 0 END);
+
+SET @n = N'Read procedures: each new procedure reads only its view (sp_GetStockFlow, sp_GetTransactionTotals, sp_GetProductStatusCounts, sp_GetAdminStatus)'; INSERT @R VALUES (@n, CASE WHEN NOT EXISTS (SELECT 1 FROM sys.sql_expression_dependencies d JOIN sys.objects o ON o.object_id = d.referenced_id WHERE d.referencing_id IN (OBJECT_ID(N'dbo.sp_GetStockFlow'), OBJECT_ID(N'dbo.sp_GetTransactionTotals'), OBJECT_ID(N'dbo.sp_GetProductStatusCounts'), OBJECT_ID(N'dbo.sp_GetAdminStatus')) AND o.type = 'U') AND EXISTS (SELECT 1 FROM sys.sql_expression_dependencies WHERE referencing_id = OBJECT_ID(N'dbo.sp_GetStockFlow') AND referenced_id = OBJECT_ID(N'dbo.vw_DailyStockFlow')) AND EXISTS (SELECT 1 FROM sys.sql_expression_dependencies WHERE referencing_id = OBJECT_ID(N'dbo.sp_GetTransactionTotals') AND referenced_id = OBJECT_ID(N'dbo.vw_TransactionHistory')) AND EXISTS (SELECT 1 FROM sys.sql_expression_dependencies WHERE referencing_id = OBJECT_ID(N'dbo.sp_GetProductStatusCounts') AND referenced_id = OBJECT_ID(N'dbo.vw_InventoryOverview')) AND EXISTS (SELECT 1 FROM sys.sql_expression_dependencies WHERE referencing_id = OBJECT_ID(N'dbo.sp_GetAdminStatus') AND referenced_id = OBJECT_ID(N'dbo.vw_AdminList')) THEN 1 ELSE 0 END);
+
+SET @n = N'Object counts: 6 tables, 9 views, 33 procedures (17 write + 16 read), 1 trigger, 1 sequence'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM sys.tables) = 6 AND (SELECT COUNT(*) FROM sys.views) = 9 AND (SELECT COUNT(*) FROM sys.procedures) = 33 AND (SELECT COUNT(*) FROM sys.procedures WHERE name LIKE N'sp[_]Get%') = 16 AND (SELECT COUNT(*) FROM sys.procedures WHERE name NOT LIKE N'sp[_]Get%') = 17 AND (SELECT COUNT(*) FROM sys.triggers WHERE parent_class = 1) = 1 AND (SELECT COUNT(*) FROM sys.sequences) = 1 THEN 1 ELSE 0 END);
+
+DELETE @d; INSERT @d EXEC dbo.sp_GetDashboardSummary;
+
+SET @n = N'Dashboard MovementsLast7Days equals the ledger count for the last 7 days, now counted through vw_TransactionHistory'; INSERT @R VALUES (@n, CASE WHEN (SELECT MovementsLast7Days FROM @d) = (SELECT COUNT(*) FROM dbo.vw_TransactionHistory WHERE CreatedAt >= DATEADD(DAY, -7, SYSDATETIME())) AND (SELECT MovementsLast7Days FROM @d) = (SELECT COUNT(*) FROM dbo.StockTransactions WHERE CreatedAt >= DATEADD(DAY, -7, SYSDATETIME())) THEN 1 ELSE 0 END);
+
 
 
 -- ---- A4 procedure business errors (each must fail and change nothing) ---
@@ -2036,6 +2269,52 @@ SET @n = N'Dashboard MovementsLast7Days = transactions in the last 7 days (compu
 DELETE @sv; INSERT @sv EXEC dbo.sp_GetStockValueByCategory;
 
 SET @n = N'sp_GetStockValueByCategory total = dashboard TotalInventoryValue (after the writes above)'; INSERT @R VALUES (@n, CASE WHEN (SELECT SUM(StockValue) FROM @sv) = (SELECT TotalInventoryValue FROM @d) AND (SELECT COUNT(*) FROM @sv) = (SELECT COUNT(*) FROM dbo.Categories) THEN 1 ELSE 0 END);
+
+
+-- ---- B10b v3: the stock flow and the totals follow real movements; sp_GetAdminStatus follows (de)activation ---
+
+SELECT TOP (1) @v3pid = ProductId, @v3cur = CurrentStock FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND CurrentStock BETWEEN 10 AND 900000 ORDER BY ProductId;
+DELETE @sf; INSERT @sf EXEC dbo.sp_GetStockFlow @Days = 1;
+SELECT @v3in0 = StockIn, @v3out0 = StockOut, @v3adj0 = AdjustNet, @v3mov0 = Movements FROM @sf;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals;
+DECLARE @v3totIn0 INT, @v3totOut0 INT, @v3totAdj0 INT, @v3totMov0 INT;
+SELECT @v3totIn0 = InUnits, @v3totOut0 = OutUnits, @v3totAdj0 = AdjustNet, @v3totMov0 = Movements FROM @tt;
+DELETE @mv; INSERT @mv EXEC dbo.sp_RecordStockMovement @ProductId = @v3pid, @LocationId = 1, @AdminId = 1, @ChangeType = 'IN',  @Quantity = 5, @Notes = N'v3 test in';
+DELETE @mv; INSERT @mv EXEC dbo.sp_RecordStockMovement @ProductId = @v3pid, @LocationId = 1, @AdminId = 1, @ChangeType = 'OUT', @Quantity = 2, @Notes = N'v3 test out';
+DELETE @mv; INSERT @mv EXEC dbo.sp_RecordStockMovement @ProductId = @v3pid, @LocationId = 1, @AdminId = 1, @ChangeType = 'ADJUSTMENT', @CountedStock = @v3cur, @Notes = N'v3 test count';
+DELETE @sf; INSERT @sf EXEC dbo.sp_GetStockFlow @Days = 1;
+DELETE @tt; INSERT @tt EXEC dbo.sp_GetTransactionTotals;
+
+SET @n = N'sp_GetStockFlow: today moves by exactly the new movements (IN 5, OUT 2, a count that lowers stock by 3 = AdjustNet -3, 3 more movements)'; INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM @sf WHERE StockIn = @v3in0 + 5 AND StockOut = @v3out0 + 2 AND AdjustNet = @v3adj0 - 3 AND Movements = @v3mov0 + 3) THEN 1 ELSE 0 END);
+
+SET @n = N'sp_GetTransactionTotals: the totals move by exactly the new movements (+5 in, +2 out, -3 adjustment, +3 movements)'; INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM @tt WHERE InUnits = @v3totIn0 + 5 AND OutUnits = @v3totOut0 + 2 AND AdjustNet = @v3totAdj0 - 3 AND Movements = @v3totMov0 + 3) THEN 1 ELSE 0 END);
+
+DELETE @sf; INSERT @sf EXEC dbo.sp_GetStockFlow @Days = 14;
+SET @n = N'sp_GetStockFlow 14 days after the new movements: still equals the ledger sums for the same days'; INSERT @R VALUES (@n, CASE WHEN (SELECT SUM(StockIn) FROM @sf) = (SELECT SUM(QuantityChanged) FROM dbo.StockTransactions WHERE ChangeType = 'IN' AND CAST(CreatedAt AS DATE) >= DATEADD(DAY, -13, CAST(SYSDATETIME() AS DATE))) AND (SELECT SUM(StockOut) FROM @sf) = (SELECT SUM(QuantityChanged) FROM dbo.StockTransactions WHERE ChangeType = 'OUT' AND CAST(CreatedAt AS DATE) >= DATEADD(DAY, -13, CAST(SYSDATETIME() AS DATE))) AND (SELECT SUM(Movements) FROM @sf) = (SELECT COUNT(*) FROM dbo.StockTransactions WHERE CAST(CreatedAt AS DATE) >= DATEADD(DAY, -13, CAST(SYSDATETIME() AS DATE))) THEN 1 ELSE 0 END);
+
+-- product status counts follow a product that drops to OUT, and one that is archived
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts;
+DECLARE @v3out INT = (SELECT OutOfStock FROM @sc), @v3act INT = (SELECT AllActive FROM @sc), @v3arch INT = (SELECT Archived FROM @sc);
+SELECT @v3cur = CurrentStock FROM dbo.Products WHERE Id = @v3pid;
+DELETE @mv; INSERT @mv EXEC dbo.sp_RecordStockMovement @ProductId = @v3pid, @LocationId = 1, @AdminId = 1, @ChangeType = 'OUT', @Quantity = @v3cur, @Notes = N'v3 test empty';
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts;
+SET @n = N'sp_GetProductStatusCounts: a product emptied to 0 moves from InStock/Low to OutOfStock; AllActive does not change'; INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM @sc WHERE OutOfStock = @v3out + 1 AND AllActive = @v3act AND AllActive = InStock + Low + OutOfStock) THEN 1 ELSE 0 END);
+EXEC dbo.sp_ArchiveProduct @ProductId = @v3pid;
+DELETE @sc; INSERT @sc EXEC dbo.sp_GetProductStatusCounts;
+SET @n = N'sp_GetProductStatusCounts: archiving that product lowers AllActive and OutOfStock by 1 and raises Archived by 1'; INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM @sc WHERE AllActive = @v3act - 1 AND OutOfStock = @v3out AND Archived = @v3arch + 1) THEN 1 ELSE 0 END);
+
+-- vw_LowStockAlerts follows a price change
+DECLARE @v3lowId INT = (SELECT TOP (1) ProductId FROM dbo.vw_LowStockAlerts WHERE ShortBy > 0 ORDER BY ProductId);
+UPDATE dbo.Products SET UnitPrice = 100.00 WHERE Id = @v3lowId;
+SET @n = N'vw_LowStockAlerts: after a price change to 100.00, UnitPrice is 100.00 and RestockCost = ShortBy x 100.00'; INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM dbo.vw_LowStockAlerts WHERE ProductId = @v3lowId AND UnitPrice = 100.00 AND RestockCost = ShortBy * 100.00 AND ShortBy > 0) THEN 1 ELSE 0 END);
+
+-- sp_GetAdminStatus follows sp_SetAdminActive
+EXEC dbo.sp_SetAdminActive @AdminId = 2, @IsActive = 0, @ActingAdminId = 1;
+DELETE @as; INSERT @as EXEC dbo.sp_GetAdminStatus @AdminId = 2;
+SET @n = N'sp_GetAdminStatus: a deactivated admin returns IsActive 0'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @as) = 1 AND EXISTS (SELECT 1 FROM @as WHERE AdminId = 2 AND IsActive = 0) THEN 1 ELSE 0 END);
+EXEC dbo.sp_SetAdminActive @AdminId = 2, @IsActive = 1, @ActingAdminId = 1;
+DELETE @as; INSERT @as EXEC dbo.sp_GetAdminStatus @AdminId = 2;
+SET @n = N'sp_GetAdminStatus: after reactivation it returns IsActive 1 again'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM @as) = 1 AND EXISTS (SELECT 1 FROM @as WHERE AdminId = 2 AND IsActive = 1) THEN 1 ELSE 0 END);
 
 
 -- ---- B11 stock chains after the procedure writes -----------------------
