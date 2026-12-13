@@ -9,6 +9,8 @@
 @inject NavigationManager Nav
 @inject IJSRuntime Js
 @using InventoryTracker.Components.StockUi
+@using InventoryTracker.Components.Catalog
+@using InventoryTracker.Components.Dashboard
 
 <PageHeader Title="Stock movements" Description="@(Result is null ? "Every stock in, stock out and count correction." : $"{Fmt.Number(Result.Total)} {(Result.Total == 1 ? "movement" : "movements")}{(Applied.HasFilters ? " match your filters" : " on record")}")">
     <Actions>
@@ -33,13 +35,15 @@
             }
         </div>
     </div>
-    <div class="mt-3 flex flex-col gap-3 border-t border-line pt-3 md:flex-row md:items-center md:justify-between">
-        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Date range">
-            <Glyph Name="calendar" Class="mr-0.5 hidden size-4 text-ink-soft md:block" />
-            @foreach (var p in Presets)
-            {
-                <button type="button" class="@PresetClass(p.Code)" aria-pressed="@(ActivePreset == p.Code ? "true" : "false")" @onclick="() => OnPreset(p.Code)" @key="p.Code">@p.Label</button>
-            }
+    <div class="mt-3 flex flex-col gap-3 border-t border-line pt-3 lg:flex-row lg:items-center lg:justify-between">
+        <div class="flex min-w-0 items-center gap-2">
+            <Icon Name="calendar" Class="hidden size-4 shrink-0 text-ink-soft md:block" Stroke="2" />
+            <div class="flex min-w-0 gap-1 overflow-x-auto rounded-control bg-sunken p-1 [scrollbar-width:none] max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)]" role="group" aria-label="Date range">
+                @foreach (var p in Presets)
+                {
+                    <button type="button" class="@PresetClass(p.Code)" aria-pressed="@(ActivePreset == p.Code ? "true" : "false")" @onclick="() => OnPreset(p.Code)" @key="p.Code">@p.Label</button>
+                }
+            </div>
         </div>
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div class="sm:w-56">
@@ -83,27 +87,16 @@
 {
     @if (Summary is { } s)
     {
-        <section class="card mb-6 grid grid-cols-2 lg:grid-cols-4 @(loading ? "opacity-60" : null) transition-opacity" aria-label="Summary for @RangeLabel">
-            <div class="border-r border-b border-line p-4 lg:border-b-0">
-                <p class="eyebrow flex items-center gap-1.5"><span class="size-2 rounded-full bg-brand-500" aria-hidden="true"></span>Stock in</p>
-                <p class="mt-1.5 font-display text-2xl font-semibold tracking-tight text-in-ink">@Fmt.Signed(s.In)</p>
-                <p class="mt-0.5 text-xs text-ink-soft tabular-nums">@Fmt.Number(s.InCount) @(s.InCount == 1 ? "movement" : "movements")</p>
-            </div>
-            <div class="border-b border-line p-4 lg:border-r lg:border-b-0">
-                <p class="eyebrow flex items-center gap-1.5"><span class="size-2 rounded-full bg-out-dot" aria-hidden="true"></span>Stock out</p>
-                <p class="mt-1.5 font-display text-2xl font-semibold tracking-tight text-out-ink">@Fmt.Signed(-s.Out)</p>
-                <p class="mt-0.5 text-xs text-ink-soft tabular-nums">@Fmt.Number(s.OutCount) @(s.OutCount == 1 ? "movement" : "movements")</p>
-            </div>
-            <div class="border-r border-line p-4">
-                <p class="eyebrow">Net change</p>
-                <p class="mt-1.5 font-display text-2xl font-semibold tracking-tight @NetTone(s.Net)">@Fmt.Signed(s.Net)</p>
-                <p class="mt-0.5 text-xs text-ink-soft tabular-nums">@(s.AdjustCount > 0 ? $"Includes {Fmt.Signed(s.Adjust)} from counts" : "Units added minus removed")</p>
-            </div>
-            <div class="p-4">
-                <p class="eyebrow">Movements</p>
-                <p class="mt-1.5 font-display text-2xl font-semibold tracking-tight">@Fmt.Number(s.Count)</p>
-                <p class="mt-0.5 truncate text-xs text-ink-soft" title="@RangeLabel">@RangeLabel</p>
-            </div>
+        <section class="mb-6 @(loading ? "opacity-60" : null) transition-opacity" aria-label="Summary for @RangeLabel">
+            <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-line shadow-card lg:grid-cols-4">
+                <KpiStat IconName="arrow-down-to-line" Label="Stock in" Value="@Fmt.Signed(s.In)"
+                         Context="@($"{Fmt.Number(s.InCount)} {(s.InCount == 1 ? "movement" : "movements")}")" />
+                <KpiStat IconName="arrow-up-from-line" Label="Stock out" Value="@Fmt.Signed(-s.Out)"
+                         Context="@($"{Fmt.Number(s.OutCount)} {(s.OutCount == 1 ? "movement" : "movements")}")" />
+                <KpiStat IconName="arrow-left-right" Label="Net change" Value="@Fmt.Signed(s.Net)"
+                         Context="@(s.AdjustCount > 0 ? $"Includes {Fmt.Signed(s.Adjust)} from counts" : "Units added minus removed")" />
+                <KpiStat IconName="history" Label="Movements" Value="@Fmt.Number(s.Count)" Context="@RangeLabel" />
+            </dl>
         </section>
     }
     else
@@ -147,15 +140,18 @@
         <div class="card">
             @if (Applied.HasFilters)
             {
-                <EmptyState Title="No movements match" Description="Try a different search or widen the dates." IconName="search">
+                <div class="px-4 pt-4">
+                    <FilterChips Chips="Chips" OnRemove="RemoveChip" OnClearAll="ClearFilters" />
+                </div>
+                <CatalogEmpty Kind="search" Title="No movements match" Description="Try a different search or widen the dates.">
                     <button type="button" class="btn btn-secondary" @onclick="ClearFilters">Clear filters</button>
-                </EmptyState>
+                </CatalogEmpty>
             }
             else
             {
-                <EmptyState Title="No movements yet" Description="Record the first stock in or stock out to start the ledger." IconName="arrow-left-right">
-                    <button type="button" class="btn btn-primary" @onclick="@(() => Launcher.Open())">Record movement</button>
-                </EmptyState>
+                <CatalogEmpty Title="No movements yet" Description="Record the first stock in or stock out to start the ledger.">
+                    <button type="button" class="btn btn-secondary" @onclick="@(() => Launcher.Open())">Record movement</button>
+                </CatalogEmpty>
             }
         </div>
     }
@@ -175,7 +171,7 @@
                     <ul class="card divide-y divide-line">
                         @foreach (var t in day.Rows)
                         {
-                            <li class="row grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-4 py-3.5 md:grid-cols-[2.25rem_minmax(0,1fr)_5.5rem_7.5rem_minmax(0,10rem)_2rem] md:items-center md:gap-x-4 xl:grid-cols-[2.25rem_minmax(0,1fr)_5.5rem_8rem_minmax(0,12rem)_2rem]" @key="t.TransactionId">
+                            <li class="row grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-4 py-3.5 md:grid-cols-[2.25rem_minmax(0,1fr)_5.5rem_7.5rem_minmax(0,10rem)_2rem] md:items-center md:gap-x-4 xl:grid-cols-[2.25rem_minmax(0,24rem)_5.5rem_8rem_minmax(0,1fr)_2rem]" @key="t.TransactionId">
                                 <span class="@($"col-start-1 row-span-2 row-start-1 grid size-9 place-items-center rounded-full md:col-auto md:row-auto md:row-span-1 {BadgeTone(t.ChangeType)}")" title="@Fmt.ChangeTypeLabel(t.ChangeType)">
                                     <Icon Name="@TypeIcon(t.ChangeType)" Class="size-[1.125rem]" Stroke="2" /><span class="sr-only">@Fmt.ChangeTypeLabel(t.ChangeType)</span>
                                 </span>
@@ -184,7 +180,7 @@
                                     <p class="line-clamp-2 font-medium break-words" title="@t.ProductName">@t.ProductName</p>
                                     <p class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                         <span class="@Chip">@t.ReferenceNo</span>
-                                        <span class="sku">@t.SKU</span>
+                                        <span class="sku hidden sm:inline">@t.SKU</span>
                                     </p>
                                     @if (!string.IsNullOrWhiteSpace(t.Notes))
                                     {
@@ -193,11 +189,11 @@
                                 </div>
 
                                 <p class="@($"col-start-3 row-start-1 text-right md:col-auto md:row-auto {QtyTone(t.ChangeType)}")">
-                                    <span class="block font-mono text-lg font-semibold tabular-nums">@Fmt.Signed(t.SignedQuantity)</span>
+                                    <span class="block font-display text-lg font-semibold tabular-nums">@Fmt.Signed(t.SignedQuantity)</span>
                                     <span class="hidden text-xs md:block">@Fmt.ChangeTypeLabel(t.ChangeType)</span>
                                 </p>
 
-                                <p class="col-start-3 row-start-2 text-right font-mono text-xs whitespace-nowrap tabular-nums text-ink-soft md:col-auto md:row-auto md:text-sm">
+                                <p class="col-start-3 row-start-2 text-right font-sans text-xs whitespace-nowrap tabular-nums text-ink-soft md:col-auto md:row-auto md:text-sm">
                                     @Fmt.Number(t.StockBefore) &rarr; <span class="font-medium text-ink">@Fmt.Number(t.StockAfter)</span>
                                 </p>
 
@@ -434,6 +430,18 @@
 
     private void OnPage(int page) => Go(Applied with { Page = page });
 
+    private void RemoveChip(string key)
+    {
+        if (key == "dates") customOpen = false;
+        Go(key switch
+        {
+            "q" => Applied with { Search = null, Page = 1 },
+            "type" => Applied with { Type = null, Page = 1 },
+            "loc" => Applied with { LocationId = null, Page = 1 },
+            _ => Applied with { From = null, To = null, Page = 1 },
+        });
+    }
+
     private void ClearFilters()
     {
         customOpen = false;
@@ -466,6 +474,20 @@
             if (Applied.From == today.AddDays(-6)) return "7d";
             if (Applied.From == today.AddDays(-29)) return "30d";
             return "custom";
+        }
+    }
+
+    // One chip per active filter, for the empty state.
+    private IReadOnlyList<FilterChips.FilterChip> Chips
+    {
+        get
+        {
+            var chips = new List<FilterChips.FilterChip>();
+            if (Applied.Search is { } q) chips.Add(new("q", "Search", q));
+            if (Applied.Type is { } ty) chips.Add(new("type", "Type", Array.Find(TypeFilters, f => f.Code == ty)?.Label ?? ty));
+            if (Applied.LocationId is { } id) chips.Add(new("loc", "Location", Locations.Find(l => l.LocationId == id)?.Name ?? "Selected location"));
+            if (Applied.From is not null || Applied.To is not null) chips.Add(new("dates", "Dates", RangeLabel));
+            return chips;
         }
     }
 
@@ -532,15 +554,13 @@
         _ => "sliders",
     };
 
-    private static string NetTone(int net) => net > 0 ? "text-in-ink" : net < 0 ? "text-out-ink" : "text-ink";
-
     private string TypeButtonClass(string? code) =>
         "flex min-h-10 items-center justify-center gap-1.5 rounded-control px-1 text-sm font-medium transition-[background-color,color,box-shadow] duration-150 " +
         (Applied.Type == code ? "bg-surface text-ink shadow-card" : "text-ink-soft hover:text-ink");
 
     private string PresetClass(string code) =>
-        "inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-medium transition-[background-color,color,box-shadow,scale] duration-150 ease-out active:scale-[0.96] lg:min-h-8 " +
-        (ActivePreset == code ? "bg-brand-50 text-brand-800 shadow-[0_0_0_1px_var(--color-brand-300)]" : "bg-sunken text-ink-soft hover:bg-line hover:text-ink");
+        "flex min-h-10 shrink-0 items-center justify-center rounded-control px-3.5 text-sm font-medium whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 " +
+        (ActivePreset == code ? "bg-surface text-ink shadow-card" : "text-ink-soft hover:text-ink");
 
     // ---- Scroll back to the results after paging ----
 

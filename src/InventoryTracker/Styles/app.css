@@ -5,9 +5,9 @@
    Build with `npm run css` (output: wwwroot/app.css, committed). */
 
 @theme static {
-  --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Schibsted Grotesk", "Public Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font-sans: "Public Sans", "Public Sans Fallback", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Schibsted Grotesk", "Schibsted Grotesk Fallback", "Public Sans", "Public Sans Fallback", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, "Cascadia Mono", Consolas, monospace;
 
   /* Type scale. Display sizes are fluid; body sizes stay on the Tailwind scale. */
   --text-display: clamp(2.25rem, 1.45rem + 3vw, 3.5rem);

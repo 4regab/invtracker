@@ -1,31 +1,30 @@
+@using InventoryTracker.Components.StockUi
 @inject StockMovementLauncher Launcher
 
 <ul class="divide-y divide-line">
     @foreach (var a in Items.Take(Shown))
     {
         var isOut = a.StockStatus == "OUT";
-        var pct = a.ReorderLevel <= 0 ? 0 : Math.Clamp(a.CurrentStock * 100 / a.ReorderLevel, 0, 100);
         <li class="px-4 py-4 sm:px-5" @key="a.ProductId">
             <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
-                    <p class="font-medium break-words">@a.ProductName</p>
+                    <p class="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+                        <span class="break-words">@a.ProductName</span>
+                        @if (isOut) { <StockStatusBadge Status="OUT" /> }
+                    </p>
                     <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-ink-soft">
                         <span class="sku rounded bg-sunken px-1.5 py-px">@a.SKU</span>
                         <span class="min-w-0 break-words">@a.CategoryName</span>
                     </p>
                 </div>
-                <span class="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums whitespace-nowrap @(isOut ? "bg-out-bg text-out-ink" : "bg-low-bg text-low-ink")">Short by @Fmt.Number(a.ShortBy)</span>
             </div>
 
             <div class="mt-3">
-                <div class="h-1.5 overflow-hidden rounded-full bg-sunken" role="meter" aria-valuemin="0" aria-valuemax="@a.ReorderLevel" aria-valuenow="@Math.Min(a.CurrentStock, a.ReorderLevel)"
-                     aria-label="@($"{a.ProductName}: {a.CurrentStock} on hand, reorder at {a.ReorderLevel}")">
-                    <div class="h-full rounded-full @(isOut ? "bg-out-dot" : "bg-low-dot")" style="width:@(pct)%"></div>
+                <div class="mb-1.5 flex items-baseline justify-between gap-3 text-sm tabular-nums">
+                    <span><span class="font-semibold @(isOut ? "text-out-ink" : "text-low-ink")">@Fmt.Number(a.CurrentStock)</span> <span class="text-ink-soft">of @Fmt.Number(a.ReorderLevel)</span></span>
+                    <span class="text-xs text-ink-soft">Short by @Fmt.Number(a.ShortBy)</span>
                 </div>
-                <p class="mt-1.5 flex justify-between gap-3 text-xs text-ink-soft tabular-nums">
-                    <span><span class="font-medium text-ink">@Fmt.Number(a.CurrentStock)</span> on hand@(isOut ? " (out of stock)" : "")</span>
-                    <span>Reorder at @Fmt.Number(a.ReorderLevel)</span>
-                </p>
+                <StockGauge Value="@a.CurrentStock" Reorder="@a.ReorderLevel" />
             </div>
 
             <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">

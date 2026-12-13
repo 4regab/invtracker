@@ -17,7 +17,7 @@
                     <p class="line-clamp-2 text-sm font-medium break-words" title="@t.ProductName">@t.ProductName</p>
                     <p class="mt-0.5 text-xs text-ink-soft">@Fmt.ChangeTypeLabel(t.ChangeType) at @t.LocationName</p>
                 </div>
-                <p class="shrink-0 font-mono text-sm font-semibold tabular-nums @QtyTone(t.ChangeType)">@Fmt.Signed(t.SignedQuantity)</p>
+                <p class="shrink-0 font-sans text-sm font-semibold tabular-nums @QtyTone(t.ChangeType)">@Fmt.Signed(t.SignedQuantity)</p>
             </div>
             <p class="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-ink-soft">
                 <span class="font-mono">@t.ReferenceNo</span><span aria-hidden="true">·</span>

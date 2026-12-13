@@ -29,6 +29,13 @@ export function dispose() {
   ref = null;
 }
 
+// Below sm the option list is part of the page flow (not a popover), so put the field at the top of the sheet body to leave room for it.
+export function revealField(el) {
+  if (!el || window.matchMedia('(min-width: 40rem)').matches) return;
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  el.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+}
+
 export function scrollToOption(id) {
   document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
 }

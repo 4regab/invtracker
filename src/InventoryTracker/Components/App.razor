@@ -8,10 +8,15 @@
     <base href="/" />
     <link rel="icon" type="image/svg+xml" href="@Assets["favicon.svg"]" />
     <ResourcePreloader />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Public+Sans:ital,wght@0,400..700;1,400&family=Schibsted+Grotesk:wght@500..700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="@Assets["app.css"]" />
+    @* Fonts are served from this site so they arrive with the first page and nothing moves when they load.
+       The "Fallback" faces are local fonts resized to match each web font, so text takes the same space before and after. *@
+    <link rel="preload" href="@Assets["fonts/public-sans-latin.woff2"]" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="@Assets["fonts/public-sans-latin-ext.woff2"]" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="@Assets["fonts/schibsted-grotesk-latin.woff2"]" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="@Assets["fonts/schibsted-grotesk-latin-ext.woff2"]" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="@Assets["fonts/jetbrains-mono-latin.woff2"]" as="font" type="font/woff2" crossorigin />
+    <style>@((MarkupString)FontCss)</style>
+   <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["InventoryTracker.styles.css"]" />
     <ImportMap />
     <HeadOutlet @rendermode="RenderModeForPage" />
@@ -34,6 +39,18 @@
 </html>
 
 @code {
+    private string FontCss => $$"""
+        @font-face { font-family: "Public Sans"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("{{Assets["fonts/public-sans-latin.woff2"]}}") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+        @font-face { font-family: "Public Sans"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("{{Assets["fonts/public-sans-latin-ext.woff2"]}}") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+        @font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-weight: 500 700; font-display: swap; src: url("{{Assets["fonts/schibsted-grotesk-latin.woff2"]}}") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+        @font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-weight: 500 700; font-display: swap; src: url("{{Assets["fonts/schibsted-grotesk-latin-ext.woff2"]}}") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+        @font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 400 500; font-display: swap; src: url("{{Assets["fonts/jetbrains-mono-latin.woff2"]}}") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+        @font-face { font-family: "Public Sans Fallback"; font-weight: 400 500; src: local("Arial"); size-adjust: 104%; ascent-override: 91.3%; descent-override: 21.6%; line-gap-override: 0%; }
+        @font-face { font-family: "Public Sans Fallback"; font-weight: 600 700; src: local("Arial Bold"), local("Arial"); size-adjust: 98%; ascent-override: 96.9%; descent-override: 23%; line-gap-override: 0%; }
+        @font-face { font-family: "Schibsted Grotesk Fallback"; font-weight: 500 700; src: local("Arial Bold"), local("Arial"); size-adjust: 99.6%; ascent-override: 98%; descent-override: 25.9%; line-gap-override: 0%; }
+        @font-face { font-family: "JetBrains Mono Fallback"; src: local("Courier New"); size-adjust: 100%; ascent-override: 102%; descent-override: 30%; line-gap-override: 0%; }
+        """;
+
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 

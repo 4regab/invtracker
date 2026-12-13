@@ -1,6 +1,6 @@
 @page "/products"
 @attribute [Authorize]
-@implements IDisposable
+@implements IAsyncDisposable
 @using System.ComponentModel.DataAnnotations
 @using System.Globalization
 @using System.Security.Claims
@@ -10,10 +10,11 @@
 @inject StockMovementLauncher Launcher
 @inject ToastService Toasts
 @inject NavigationManager Nav
+@inject IJSRuntime Js
 
 <PageHeader Title="Products" Description="Everything you stock, with live quantities and reorder levels.">
     <Actions>
-        <button type="button" class="btn btn-primary" disabled="@(Lookups is null)" @onclick="OpenAdd">
+        <button type="button" class="btn btn-secondary" disabled="@(Lookups is null)" @onclick="OpenAdd">
             <Icon Name="plus" Class="size-4" Stroke="2" />Add product
         </button>
     </Actions>
@@ -106,7 +107,7 @@ else
             else
             {
                 <CatalogEmpty Title="No products yet" Description="Add your first product, then record stock in to fill the shelves.">
-                    <button type="button" class="btn btn-primary" @onclick="OpenAdd">
+                    <button type="button" class="btn btn-secondary" @onclick="OpenAdd">
                         <Icon Name="plus" Class="size-4" Stroke="2" />Add product
                     </button>
                 </CatalogEmpty>
@@ -129,7 +130,7 @@ else
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var p in PageItems)
+                        @foreach (var (p, row) in PageItems.Select((p, i) => (p, i)))
                         {
                             <tr @key="p.ProductId" class="group @(p.IsActive ? null : "bg-sunken/50 text-ink-soft")">
                                 <td class="w-full min-w-44">
@@ -139,12 +140,8 @@ else
                                             <p class="font-medium break-words">@p.ProductName</p>
                                             <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">
                                                 <span class="sku rounded-md bg-sunken px-1.5 py-px shadow-[inset_0_0_0_1px_oklch(0.24_0.02_160/0.06)]">@p.SKU</span>
-                                                <span class="inline-flex min-w-0 items-center gap-1.5"><span class="size-1.5 shrink-0 rounded-full @CatalogPalette.Dot(p.CategoryId)" aria-hidden="true"></span>@p.CategoryName</span>
+                                                <span class="min-w-0">@p.CategoryName</span>
                                             </p>
-                                            @if (p.SupplierName is not null)
-                                            {
-                                                <p class="mt-0.5 max-w-28 truncate text-sm text-ink-soft xl:hidden" title="@p.SupplierName">@p.SupplierName</p>
-                                            }
                                         </div>
                                     </div>
                                 </td>
@@ -160,11 +157,36 @@ else
                                 <td class="num hidden w-px whitespace-nowrap xl:table-cell">@Fmt.Peso(p.StockValue)</td>
                                 <td class="w-px whitespace-nowrap">@StatusBadge(p)</td>
                                 <td class="w-px pl-0 pr-3">
-                                    <div class="flex justify-end transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0">
+                                    @* Wide screens: three icon buttons that show on hover. Narrower: one "more" button that opens a menu. *@
+                                    <div class="hidden justify-end transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0 xl:flex">
                                         <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(!p.IsActive)" title="Record movement" aria-label="@($"Record movement for {p.ProductName}")" @onclick="() => Launcher.Open(p.ProductId)">
                                             <Icon Name="arrow-left-right" Class="size-4" />
                                         </button>
                                         @RowIcons(p)
+                                    </div>
+                                    <div class="relative flex justify-end xl:hidden">
+                                        <button type="button" id="@TriggerId(p)" class="btn btn-ghost btn-icon btn-sm" aria-label="@($"Actions for {p.ProductName}")"
+                                                aria-haspopup="menu" aria-expanded="@(menuFor == p.ProductId ? "true" : "false")" aria-controls="@(menuFor == p.ProductId ? MenuId(p) : null)"
+                                                @onclick="() => ToggleMenu(p)">
+                                            <Icon Name="ellipsis" Class="size-5" Stroke="2" />
+                                        </button>
+                                        @if (menuFor == p.ProductId)
+                                        {
+                                            <button type="button" class="fixed inset-0 z-20 cursor-default" tabindex="-1" aria-hidden="true" @onclick="() => CloseMenuAsync(false)"></button>
+                                            @* The card clips anything that sticks out of it, so the last rows open the menu upward. *@
+                                            <div id="@MenuId(p)" role="menu" aria-label="@($"Actions for {p.ProductName}")"
+                                                 class="menu-in absolute right-0 z-30 w-56 rounded-card bg-surface p-1 shadow-pop @(row >= PageItems.Count() - 3 ? "bottom-full mb-1 origin-bottom-right" : "top-full mt-1")">
+                                                <button type="button" role="menuitem" class="@MenuItem" disabled="@(!p.IsActive)" aria-label="@($"Record movement for {p.ProductName}")" @onclick="() => MovementFromMenuAsync(p)">
+                                                    <Icon Name="arrow-left-right" Class="size-4 text-ink-soft" />Record movement
+                                                </button>
+                                                <button type="button" role="menuitem" class="@MenuItem" aria-label="@($"Edit {p.ProductName}")" @onclick="() => EditFromMenuAsync(p)">
+                                                    <Icon Name="pencil" Class="size-4 text-ink-soft" />Edit
+                                                </button>
+                                                <button type="button" role="menuitem" class="@MenuItem" aria-label="@($"{(p.IsActive ? "Archive" : "Restore")} {p.ProductName}")" @onclick="() => StateChangeFromMenuAsync(p)">
+                                                    <Icon Name="@(p.IsActive ? "archive" : "rotate-ccw")" Class="size-4 text-ink-soft" />@(p.IsActive ? "Archive" : "Restore")
+                                                </button>
+                                            </div>
+                                        }
                                     </div>
                                 </td>
                             </tr>
@@ -185,7 +207,7 @@ else
                                     </div>
                                     <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">
                                         <span class="sku rounded-md bg-sunken px-1.5 py-px shadow-[inset_0_0_0_1px_oklch(0.24_0.02_160/0.06)]">@p.SKU</span>
-                                        <span class="inline-flex min-w-0 items-center gap-1.5"><span class="size-1.5 shrink-0 rounded-full @CatalogPalette.Dot(p.CategoryId)" aria-hidden="true"></span>@p.CategoryName</span>
+                                        <span class="min-w-0">@p.CategoryName</span>
                                     </p>
                                     @if (p.SupplierName is not null)
                                     {
@@ -784,11 +806,98 @@ else
         }
     }
 
+    private const string MenuItem = "flex min-h-11 w-full items-center gap-2.5 rounded-control px-3 text-left text-sm font-medium transition-colors duration-150 hover:bg-sunken focus-visible:bg-sunken focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
+
+    // Row actions menu (below xl). Keyboard and focus handling lives in Products.razor.js.
+    private int? menuFor;
+    private bool menuPending;
+    private string? menuTrigger;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<Products>? self;
+
+    private static string TriggerId(InventoryItem p) => "prod-menu-btn-" + p.ProductId;
+
+    private static string MenuId(InventoryItem p) => "prod-menu-" + p.ProductId;
+
+    private async Task ToggleMenu(InventoryItem p)
+    {
+        if (menuFor == p.ProductId)
+        {
+            await CloseMenuAsync(true);
+            return;
+        }
+        menuFor = p.ProductId;
+        menuTrigger = TriggerId(p);
+        menuPending = true;
+    }
+
+    private async Task CloseMenuAsync(bool restoreFocus)
+    {
+        var trigger = menuTrigger;
+        menuFor = null;
+        menuTrigger = null;
+        menuPending = false;
+        await ModuleCallAsync("close", restoreFocus ? trigger : null);
+    }
+
+    [JSInvokable]
+    public async Task CloseMenu(bool restoreFocus)
+    {
+        await InvokeAsync(async () =>
+        {
+            await CloseMenuAsync(restoreFocus);
+            StateHasChanged();
+        });
+    }
+
+    // Focus goes back to the menu button first, so the sheet or dialog that opens next returns focus there when it closes.
+    private async Task MovementFromMenuAsync(InventoryItem p)
+    {
+        await CloseMenuAsync(true);
+        Launcher.Open(p.ProductId);
+    }
+
+    private async Task EditFromMenuAsync(InventoryItem p)
+    {
+        await CloseMenuAsync(true);
+        OpenEdit(p);
+    }
+
+    private async Task StateChangeFromMenuAsync(InventoryItem p)
+    {
+        await CloseMenuAsync(true);
+        AskStateChange(p, !p.IsActive);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!menuPending || menuFor is not { } id) return;
+        menuPending = false;
+        try
+        {
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/Pages/Products.razor.js"]);
+            self ??= DotNetObjectReference.Create(this);
+            await module.InvokeVoidAsync("open", "prod-menu-" + id, self);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task ModuleCallAsync(string method, params object?[] args)
+    {
+        if (module is null) return;
+        try { await module.InvokeVoidAsync(method, args); }
+        catch (JSDisconnectedException) { }
+    }
+
     private RenderFragment<InventoryItem> StatusBadge => p =>
         @<text>
+            @* Only Low and Out get a badge. In-stock rows stay clean; the meter already shows they are fine. *@
             @if (p.IsActive)
             {
-                <StockStatusBadge Status="@p.StockStatus" />
+                @if (p.StockStatus != "OK")
+                {
+                    <StockStatusBadge Status="@p.StockStatus" />
+                }
             }
             else
             {
@@ -815,7 +924,17 @@ else
             }
         </text>;
 
-    public void Dispose() => Launcher.Recorded -= OnRecorded;
+    public async ValueTask DisposeAsync()
+    {
+        Launcher.Recorded -= OnRecorded;
+        if (menuFor is not null) await ModuleCallAsync("close", (object?)null);
+        if (module is not null)
+        {
+            try { await module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+        self?.Dispose();
+    }
 
     public sealed class ProductForm : IValidatableObject
     {

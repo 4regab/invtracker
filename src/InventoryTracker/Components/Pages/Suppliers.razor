@@ -7,7 +7,7 @@
 
 <PageHeader Title="Suppliers" Description="Who you buy from, and how to reach them when stock runs low.">
     <Actions>
-        <button type="button" class="btn btn-primary" disabled="@(Items is null)" @onclick="OpenAdd">
+        <button type="button" class="btn btn-secondary" disabled="@(Items is null)" @onclick="OpenAdd">
             <Icon Name="plus" Class="size-4" Stroke="2" />Add supplier
         </button>
     </Actions>
@@ -34,7 +34,7 @@ else if (Items.Count == 0)
 {
     <div class="card">
         <CatalogEmpty Kind="suppliers" Title="No suppliers yet" Description="Add a supplier so low-stock alerts show who to call.">
-            <button type="button" class="btn btn-primary" @onclick="OpenAdd">
+            <button type="button" class="btn btn-secondary" @onclick="OpenAdd">
                 <Icon Name="plus" Class="size-4" Stroke="2" />Add supplier
             </button>
         </CatalogEmpty>
@@ -68,7 +68,7 @@ else
                     <tr>
                         <th scope="col">Supplier</th>
                         <th scope="col">Contact</th>
-                        <th scope="col" class="num w-px" title="Active products only">Products</th>
+                        <th scope="col" class="w-px text-center" title="Active products only">Products</th>
                         <th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
                     </tr>
                 </thead>
@@ -95,7 +95,7 @@ else
                                 }
                                 <ContactLinks Phone="@s.Phone" Email="@s.Email" Class="flex-col !items-start !gap-x-0" />
                             </td>
-                            <td class="num w-px"><CountPill Count="s.ProductCount" Unit="products" /></td>
+                            <td class="w-px text-center"><CountPill Count="s.ProductCount" Unit="products" /></td>
                             <td class="w-px">
                                 <div class="flex justify-end gap-0.5 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0">
                                     <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Edit" aria-label="@($"Edit {s.Name}")" @onclick="() => OpenEdit(s)">

@@ -1,7 +1,6 @@
 @page "/Error"
 @layout BareLayout
 @using System.Diagnostics
-@using InventoryTracker.Components.StockUi
 
 <PageTitle>Error · Inventory Tracker</PageTitle>
 
@@ -26,8 +25,8 @@
                     <p class="mt-5 rounded-control bg-sunken px-3 py-2 text-sm text-ink-soft">Request ID <code class="sku block break-all">@RequestId</code></p>
                 }
                 <div class="mt-7 flex flex-col gap-2 sm:flex-row">
-                    <a href="/" class="btn btn-primary min-h-11"><Glyph Name="arrow-left" Class="size-4" Stroke="2" />Back to dashboard</a>
-                    <button type="button" class="btn btn-secondary min-h-11" onclick="location.reload()"><Glyph Name="refresh" Class="size-4" Stroke="2" />Try again</button>
+                    <a href="/" class="btn btn-primary min-h-11"><Icon Name="arrow-left" Class="size-4" Stroke="2" />Back to dashboard</a>
+                    <button type="button" class="btn btn-secondary min-h-11" onclick="location.reload()"><Icon Name="refresh" Class="size-4" Stroke="2" />Try again</button>
                 </div>
             </div>
         </div>

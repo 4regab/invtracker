@@ -33,12 +33,15 @@
     {
         get
         {
-            var words = (Text ?? "").Split([' ', '-', '/', '&'], StringSplitOptions.RemoveEmptyEntries)
+            // Letters only: a word that starts with a digit ("12in") adds nothing, so "Hacksaw 12in Frame" gives "HF".
+            var text = Text ?? "";
+            var letters = text.Split([' ', '-', '/', '&'], StringSplitOptions.RemoveEmptyEntries)
                 .Select(w => w.FirstOrDefault(char.IsLetterOrDigit))
-                .Where(c => c != default)
+                .Where(char.IsLetter)
                 .Take(2)
                 .ToArray();
-            return words.Length == 0 ? "?" : new string(words).ToUpperInvariant();
+            if (letters.Length == 0 && text.FirstOrDefault(char.IsLetter) is var first && first != default) letters = [first];
+            return letters.Length == 0 ? "?" : new string(letters).ToUpperInvariant();
         }
     }
 }

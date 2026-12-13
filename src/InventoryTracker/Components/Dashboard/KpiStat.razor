@@ -1,10 +1,10 @@
 @* One cell of the summary band. Render inside a <dl>. Big value, then one honest line of context under it. *@
 <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5 @Class">
     <dt class="flex items-center gap-2 text-sm font-medium text-ink-soft">
-        <span class="grid size-6 shrink-0 place-items-center rounded-md @ChipTone" aria-hidden="true"><Icon Name="@IconName" Class="size-3.5" Stroke="2" /></span>
+        <span class="hidden size-6 shrink-0 place-items-center rounded-md sm:grid @ChipTone" aria-hidden="true"><Icon Name="@IconName" Class="size-3.5" Stroke="2" /></span>
         <span class="min-w-0">@Label</span>
     </dt>
-    <dd class="mt-auto min-w-0 pt-3">
+    <dd class="min-w-0 pt-3">
         <span class="block font-display font-semibold tracking-tight [overflow-wrap:anywhere] @ValueSize @ValueTone">@Value</span>
         @if (!string.IsNullOrEmpty(Context))
         {
@@ -40,5 +40,5 @@
 
     private string ValueTone => Tint ? Tone switch { "low" => "text-low-ink", "out" => "text-out-ink", _ => "" } : "";
 
-    private string ValueSize => Hero ? "text-3xl sm:text-4xl" : "text-2xl sm:text-3xl";
+    private string ValueSize => Hero ? "text-3xl sm:text-4xl" : "text-metric";
 }

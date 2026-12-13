@@ -7,7 +7,7 @@
 
 <PageHeader Title="Categories" Description="Groups that keep your products easy to find.">
     <Actions>
-        <button type="button" class="btn btn-primary" disabled="@(Items is null)" @onclick="OpenAdd">
+        <button type="button" class="btn btn-secondary" disabled="@(Items is null)" @onclick="OpenAdd">
             <Icon Name="plus" Class="size-4" Stroke="2" />Add category
         </button>
     </Actions>
@@ -34,7 +34,7 @@ else if (Items.Count == 0)
 {
     <div class="card">
         <CatalogEmpty Kind="categories" Title="No categories yet" Description="Add a category such as Hand tools or Paint, then assign products to it.">
-            <button type="button" class="btn btn-primary" @onclick="OpenAdd">
+            <button type="button" class="btn btn-secondary" @onclick="OpenAdd">
                 <Icon Name="plus" Class="size-4" Stroke="2" />Add category
             </button>
         </CatalogEmpty>
@@ -68,7 +68,7 @@ else
                     <tr>
                         <th scope="col">Category</th>
                         <th scope="col">Description</th>
-                        <th scope="col" class="num w-px" title="Active products only">Products</th>
+                        <th scope="col" class="w-px text-center" title="Active products only">Products</th>
                         <th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
                     </tr>
                 </thead>
@@ -83,7 +83,7 @@ else
                                 </div>
                             </td>
                             <td class="max-w-md break-words text-ink-soft">@(string.IsNullOrWhiteSpace(c.Description) ? "—" : c.Description)</td>
-                            <td class="num w-px"><CountPill Count="c.ProductCount" Unit="products" /></td>
+                            <td class="w-px text-center"><CountPill Count="c.ProductCount" Unit="products" /></td>
                             <td class="w-px">
                                 <div class="flex justify-end gap-0.5 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0">
                                     <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Edit" aria-label="@($"Edit {c.Name}")" @onclick="() => OpenEdit(c)">

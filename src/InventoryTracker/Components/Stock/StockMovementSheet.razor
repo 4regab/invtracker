@@ -35,8 +35,8 @@
                 {
                     <label for="mv-product" class="label">Product</label>
                     <div class="relative">
-                        <Icon Name="search" Class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
-                        <input @ref="productInput" id="mv-product" type="text" role="combobox" class="input min-h-11 pl-9 @(ProductError is null ? null : "invalid")"
+                        <Icon Name="search" Class="pointer-events-none absolute top-[1.375rem] left-3 size-4 -translate-y-1/2 text-ink-faint" />
+                        <input @ref="productInput" id="mv-product" type="text" role="combobox" class="input min-h-11 scroll-mt-2 pl-9 @(ProductError is null ? null : "invalid")"
                                placeholder="Search by SKU or name" autocomplete="off" autocapitalize="off" spellcheck="false"
                                aria-autocomplete="list" aria-haspopup="listbox" aria-controls="@(listOpen && Matches.Count > 0 ? "mv-listbox" : null)"
                                aria-expanded="@(listOpen ? "true" : "false")" aria-activedescendant="@ActiveId"
@@ -45,13 +45,13 @@
                                value="@productText" @oninput="OnProductInput" @onkeydown="OnProductKey" @onclick="OnProductFocus" @onblur="OnProductBlur" />
                         @if (listOpen && Matches.Count > 0)
                         {
-                            <ul id="mv-listbox" role="listbox" aria-label="Products" class="absolute inset-x-0 top-full z-10 mt-1.5 max-h-72 overflow-y-auto rounded-card bg-surface p-1 shadow-pop" @onmousedown:preventDefault>
+                            <ul id="mv-listbox" role="listbox" aria-label="Products" class="z-10 mt-1.5 max-h-72 overflow-y-auto rounded-card bg-surface p-1 shadow-pop sm:absolute sm:inset-x-0 sm:top-full" @onmousedown:preventDefault>
                                 @for (var i = 0; i < Matches.Count; i++)
                                 {
                                     var p = Matches[i];
                                     var index = i;
                                     <li id="@OptionId(p)" role="option" aria-selected="@(index == activeIndex ? "true" : "false")" @key="p.ProductId"
-                                        class="flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-2.5 py-2 @(index == activeIndex ? "bg-brand-50" : "hover:bg-sunken")"
+                                        class="flex min-h-12 cursor-pointer items-center gap-3 rounded-control px-2.5 py-1.5 sm:min-h-14 sm:py-2 @(index == activeIndex ? "bg-brand-50" : "hover:bg-sunken")"
                                         @onmousedown="() => SelectProduct(p)" @onmousedown:preventDefault>
                                         <span class="min-w-0 flex-1">
                                             <span class="block truncate text-sm font-medium">@p.ProductName</span>
@@ -61,7 +61,7 @@
                                             </span>
                                         </span>
                                         <span class="shrink-0 text-right">
-                                            <span class="block font-mono text-sm font-semibold tabular-nums @StockTone(p)">@Fmt.Number(p.CurrentStock)</span>
+                                            <span class="block font-sans text-sm font-semibold tabular-nums @StockTone(p)">@Fmt.Number(p.CurrentStock)</span>
                                             <span class="block text-xs @StockTone(p)">@StockWord(p)</span>
                                         </span>
                                     </li>
@@ -70,7 +70,7 @@
                         }
                         else if (listOpen)
                         {
-                            <div class="absolute inset-x-0 top-full z-10 mt-1.5 rounded-card bg-surface px-3 py-3 text-sm text-ink-soft shadow-pop" role="status">
+                            <div class="z-10 mt-1.5 rounded-card bg-surface px-3 py-3 text-sm text-ink-soft shadow-pop sm:absolute sm:inset-x-0 sm:top-full" role="status">
                                 @(products.Count == 0 ? "There are no active products yet." : $"No active product matches \u201C{productText.Trim()}\u201D.")
                             </div>
                         }
@@ -95,7 +95,7 @@
                             <button type="button" class="btn btn-ghost btn-sm -my-1 -mr-1.5" @onclick="ChangeProduct">Change<span class="sr-only"> product</span></button>
                         </div>
                         <div class="mt-4 flex items-end justify-between gap-3">
-                            <p class="text-sm text-ink-soft"><span class="font-mono text-2xl font-semibold tabular-nums text-ink">@Fmt.Number(selected.CurrentStock)</span> in stock</p>
+                            <p class="text-sm text-ink-soft"><span class="font-display text-2xl font-semibold tabular-nums text-ink">@Fmt.Number(selected.CurrentStock)</span> in stock</p>
                             <StockStatusBadge Status="@selected.StockStatus" />
                         </div>
                         <StockGauge Class="mt-3" Value="@selected.CurrentStock" Reorder="@selected.ReorderLevel" Preview="@(PreviewValue?.After)" />
@@ -108,10 +108,10 @@
                 <label for="mv-qty" class="label">@(type == "ADJUSTMENT" ? "Counted stock" : "Quantity")</label>
                 <div class="flex items-stretch gap-2">
                     <button type="button" class="btn btn-secondary size-12 min-w-12 shrink-0 px-0" aria-label="@(type == "ADJUSTMENT" ? "Count one less" : "One less")" disabled="@(!CanStepDown)" @onclick="() => Step(-1)">
-                        <Glyph Name="minus" Class="size-5" Stroke="2" />
+                        <Icon Name="minus" Class="size-5" Stroke="2" />
                     </button>
                     <input @ref="qtyInput" id="mv-qty" type="text" inputmode="numeric" autocomplete="off" maxlength="9"
-                           class="input h-12 min-h-12 min-w-0 flex-1 text-center font-mono text-xl font-semibold tabular-nums placeholder:font-sans placeholder:text-sm placeholder:font-normal @(QtyError is null ? null : "invalid")"
+                           class="input h-12 min-h-12 min-w-0 flex-1 text-center font-display text-xl font-semibold tabular-nums placeholder:font-sans placeholder:text-sm placeholder:font-normal @(QtyError is null ? null : "invalid")"
                            placeholder="@(type == "ADJUSTMENT" ? "Number on the shelf" : "Number of units")"
                            aria-invalid="@(QtyError is null ? null : "true")" aria-describedby="@(QtyError is null ? "mv-qty-hint" : "mv-qty-error")"
                            data-autofocus="@(preselected ? "" : null)"
@@ -141,17 +141,17 @@
                         <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
                             <div>
                                 <p class="eyebrow">Before</p>
-                                <p class="mt-1 font-mono text-3xl font-medium tabular-nums text-ink-soft">@Fmt.Number(pv.Before)</p>
+                                <p class="mt-1 font-display text-3xl font-medium tabular-nums text-ink-soft">@Fmt.Number(pv.Before)</p>
                             </div>
-                            <Glyph Name="arrow-right" Class="size-5 text-ink-soft" Stroke="2" />
+                            <Icon Name="arrow-right" Class="size-5 text-ink-soft" Stroke="2" />
                             <div class="text-right">
                                 <p class="eyebrow">After</p>
-                                <p class="mt-1 font-mono text-4xl font-semibold tabular-nums @PreviewInk"><span @ref="afterEl">@Fmt.Number(pv.After)</span></p>
+                                <p class="mt-1 font-display text-4xl font-semibold tabular-nums @PreviewInk"><span @ref="afterEl">@Fmt.Number(pv.After)</span></p>
                             </div>
                         </div>
                         <p class="mt-3 flex items-center justify-between gap-3 border-t border-ink/10 pt-3 text-sm">
                             <span class="text-ink-soft">@(type == "ADJUSTMENT" ? "Count correction" : type == "IN" ? "Added to stock" : "Taken from stock")</span>
-                            <span class="font-mono font-semibold tabular-nums @PreviewInk">@SignedText(pv.After - pv.Before) @Units(Math.Abs(pv.After - pv.Before))</span>
+                            <span class="font-sans font-semibold tabular-nums @PreviewInk">@SignedText(pv.After - pv.Before) @Units(Math.Abs(pv.After - pv.Before))</span>
                         </p>
                         @if (pv.Warning is not null)
                         {
@@ -193,7 +193,7 @@
                     {
                         var on = notes.Trim().StartsWith(reason, StringComparison.OrdinalIgnoreCase);
                         <button type="button" class="@ReasonChip(on)" aria-pressed="@(on ? "true" : "false")" @key="reason" @onclick="() => PickReason(reason)">
-                            @if (on) { <Glyph Name="check" Class="size-3.5" Stroke="2.5" /> }@reason
+                            @if (on) { <Icon Name="check" Class="size-3.5" Stroke="2" /> }@reason
                         </button>
                     }
                 </div>
@@ -260,6 +260,7 @@
     private bool jsReady;
     private int? shownAfter; // the "after" number last drawn, so the next change counts from it
     private bool scrollPending;
+    private bool revealPending;
     private string? focusTarget;
 
     protected override void OnInitialized() => Launcher.Opened += OnOpened;
@@ -496,6 +497,7 @@
     {
         listOpen = true;
         activeIndex = -1;
+        revealPending = true;
     }
 
     private void OnProductBlur() => listOpen = false;
@@ -548,6 +550,7 @@
         productText = "";
         listOpen = true;
         activeIndex = -1;
+        revealPending = true;
         focusTarget = "product";
     }
 
@@ -668,6 +671,13 @@
                 shownAfter = pv.After;
                 await ModuleCallAsync("countTo", afterEl, from, pv.After);
             }
+        }
+
+        // On phones the list sits in the page flow, so bring the field to the top and the options show under it.
+        if (revealPending)
+        {
+            revealPending = false;
+            await ModuleCallAsync("revealField", productInput);
         }
 
         if (scrollPending)

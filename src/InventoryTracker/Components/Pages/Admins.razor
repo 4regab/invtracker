@@ -10,7 +10,7 @@
 
 <PageHeader Title="Admins" Description="@Description">
     <Actions>
-        <button type="button" class="btn btn-primary" @onclick="OpenSheet">
+        <button type="button" class="btn btn-secondary" @onclick="OpenSheet">
             <Icon Name="plus" Class="size-4" Stroke="2" />Add admin
         </button>
     </Actions>
@@ -37,7 +37,7 @@ else if (Items.Count == 0)
 {
     <div class="card">
         <EmptyState Title="No admins yet" Description="Add the first admin so someone can sign in." IconName="users">
-            <button type="button" class="btn btn-primary" @onclick="OpenSheet">Add admin</button>
+            <button type="button" class="btn btn-secondary" @onclick="OpenSheet">Add admin</button>
         </EmptyState>
     </div>
 }
@@ -73,7 +73,7 @@ else
                     <button type="button" id="@TriggerId(a)" class="btn btn-ghost btn-icon btn-sm" aria-label="@($"Actions for {a.FullName}")"
                             aria-haspopup="menu" aria-expanded="@(menuFor == a.AdminId ? "true" : "false")" aria-controls="@(menuFor == a.AdminId ? MenuId(a) : null)"
                             @onclick="() => ToggleMenu(a)">
-                        <Glyph Name="ellipsis" Class="size-5" Stroke="2" />
+                        <Icon Name="ellipsis" Class="size-5" Stroke="2" />
                     </button>
                     @if (menuFor == a.AdminId)
                     {

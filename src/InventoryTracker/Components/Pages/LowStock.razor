@@ -8,13 +8,14 @@
 @inject ToastService Toasts
 @inject IJSRuntime Js
 @using InventoryTracker.Components.StockUi
+@using InventoryTracker.Components.Catalog
 
 <PageHeader Title="Low stock" Description="@Summary">
     <Actions>
         @if (Items is { Count: > 0 })
         {
             <button type="button" class="btn btn-secondary" @onclick="() => CopyAsync(AllKey, BuildAll(), CopyAllMessage)">
-                <Glyph Name="@(copiedKey == AllKey ? "check" : "clipboard-list")" Class="size-4" Stroke="2" />@(copiedKey == AllKey ? "Copied" : "Copy all lists")
+                <Icon Name="@(copiedKey == AllKey ? "check" : "clipboard-list")" Class="size-4" Stroke="2" />@(copiedKey == AllKey ? "Copied" : "Copy all lists")
             </button>
         }
     </Actions>
@@ -72,7 +73,7 @@ else
                     <div class="flex min-w-0 items-start gap-3">
                         @if (g.HasSupplier)
                         {
-                            <Avatar Name="@g.Name" Class="size-10 text-sm" />
+                            <AvatarTile Text="@g.Name" Seed="@g.SupplierId" />
                         }
                         else
                         {
@@ -94,12 +95,12 @@ else
                             }
                         </div>
                     </div>
-                    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:shrink-0 sm:flex-col sm:items-end">
+                    <div class="flex flex-col items-start gap-2 sm:shrink-0 sm:items-end">
                         <p class="text-sm text-ink-soft tabular-nums">
                             @Fmt.Number(g.Rows.Count) @(g.Rows.Count == 1 ? "item" : "items") &middot; @Fmt.Number(g.Units) @(g.Units == 1 ? "unit" : "units") short@(g.Cost is { } c ? " \u00B7 " + Fmt.PesoWhole(c) : "")
                         </p>
                         <button type="button" class="btn btn-secondary btn-sm" @onclick="() => CopyAsync(g.Key, BuildList(g), CopyOneMessage(g))">
-                            <Glyph Name="@(copiedKey == g.Key ? "check" : "copy")" Class="size-4" Stroke="2" />@(copiedKey == g.Key ? "Copied" : "Copy list")<span class="sr-only"> for @g.Name</span>
+                            <Icon Name="@(copiedKey == g.Key ? "check" : "copy")" Class="size-4" Stroke="2" />@(copiedKey == g.Key ? "Copied" : "Copy list")<span class="sr-only"> for @g.Name</span>
                         </button>
                     </div>
                 </header>
@@ -140,7 +141,7 @@ else
     private const string AllKey = "all";
 
     /// <summary>The low items of one supplier, which is what you phone or email in one go.</summary>
-    private sealed record SupplierGroup(string Key, string Name, bool HasSupplier, string? Contact, string? Phone, string? Email, List<LowStockAlert> Rows, decimal? Cost)
+    private sealed record SupplierGroup(string Key, int SupplierId, string Name, bool HasSupplier, string? Contact, string? Phone, string? Email, List<LowStockAlert> Rows, decimal? Cost)
     {
         public string HeadingId => "alerts-" + Key;
         public int Units => Rows.Sum(a => a.ShortBy);
@@ -162,7 +163,7 @@ else
                 var first = g.First();
                 var has = g.Key != 0;
                 var priced = g.Where(a => Prices?.ContainsKey(a.ProductId) == true).ToList();
-                return new SupplierGroup(has ? "s" + g.Key : "none", has ? first.SupplierName ?? "Supplier" : "No supplier set", has,
+                return new SupplierGroup(has ? "s" + g.Key : "none", g.Key, has ? first.SupplierName ?? "Supplier" : "No supplier set", has,
                     first.SupplierContact, first.SupplierPhone, first.SupplierEmail, [.. g],
                     priced.Count > 0 ? priced.Sum(a => Prices![a.ProductId] * a.ShortBy) : null);
             })

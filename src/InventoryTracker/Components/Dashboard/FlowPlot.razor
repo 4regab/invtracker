@@ -1,8 +1,11 @@
 @using System.Globalization
+@implements IAsyncDisposable
+@inject IJSRuntime Js
 
 @* One drawing of the Stock flow chart. The SVG draws grid, bars and axis text in viewBox units, so it scales with the card.
-   Hover and keyboard tooltips are plain HTML columns laid over the SVG (pure CSS, no server round trip). *@
-<div class="relative">
+   Hover and keyboard tooltips are plain HTML columns laid over the SVG (pure CSS, no server round trip).
+   The columns are one tab stop (the latest day); the arrow keys move between days (FlowPlot.razor.js). *@
+<div class="relative" @ref="root">
     <svg viewBox="0 0 @W @H" class="block h-auto w-full" aria-hidden="true" focusable="false">
         @for (var t = 0; t <= Ticks; t++)
         {
@@ -46,7 +49,7 @@
             var left = (L + i * Slot) / W * 100;
             var width = Slot / W * 100;
             var tipSide = i < Days.Count / 2 ? "left-full ml-1" : "right-full mr-1";
-            <div tabindex="0" role="img" aria-label="@Label(d)"
+            <div data-flow-day tabindex="@(i == Days.Count - 1 ? 0 : -1)" role="img" aria-label="@Label(d)"
                  class="group absolute inset-y-0 rounded-md outline-none transition-colors duration-150 hover:bg-ink/[0.045] focus-visible:bg-ink/[0.045] focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-inset"
                  style="left:@F(left)%;width:@F(width)%">
                 <div class="pointer-events-none absolute top-2 z-10 w-28 rounded-control sm:w-36 bg-ink px-3 py-2 text-xs text-paper opacity-0 shadow-pop transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 @tipSide">
@@ -67,6 +70,9 @@
 
     private const int Ticks = 4;
 
+    private ElementReference root;
+    private IJSObjectReference? module;
+
     private double W => Compact ? 360 : 720;
     private double H => Compact ? 210 : 270;
     private double L => Compact ? 36 : 46;
@@ -77,6 +83,24 @@
     private double Y0 => H - B;
     private double Slot => (W - L - R) / Days.Count;
     private double BarW => Math.Min(Slot * 0.36, Compact ? 8 : 15);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            module = await Js.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/Dashboard/FlowPlot.razor.js"]);
+            await module.InvokeVoidAsync("init", root);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is null) return;
+        try { await module.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
 
     // Axis top is a round number (1, 2, 2.5 or 5 times a power of ten) split in four equal steps.
     private int Step

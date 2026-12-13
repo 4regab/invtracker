@@ -2,7 +2,8 @@
     <span class="grid size-9 shrink-0 place-items-center rounded-full bg-brand-100 font-display text-sm font-semibold text-brand-800 shadow-[inset_0_0_0_1px_oklch(0.44_0.095_160/0.14)]" aria-hidden="true">@Initials</span>
     <div class="min-w-0 flex-1">
         <p class="truncate text-sm leading-5 font-medium" title="@name">@name</p>
-        <p class="truncate text-xs leading-4 text-ink-soft" title="@email">@email</p>
+        @* The address wraps before the @ sign instead of being cut off, so it stays readable in the narrow sidebar. *@
+        <p class="text-xs leading-4 text-ink-soft [overflow-wrap:anywhere]" title="@email">@EmailName<wbr />@EmailHost</p>
     </div>
     <form method="post" action="/logout">
         <AntiforgeryToken />
@@ -17,6 +18,10 @@
 
     private string name = "";
     private string email = "";
+
+    private string EmailName => email.Contains('@') ? email[..email.IndexOf('@')] : email;
+
+    private string EmailHost => email.Contains('@') ? email[email.IndexOf('@')..] : "";
 
     private string Initials => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
 

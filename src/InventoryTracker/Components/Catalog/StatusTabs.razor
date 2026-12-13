@@ -1,5 +1,5 @@
-@* Status tabs with a count pill on each. The tab row scrolls sideways on narrow screens instead of wrapping. *@
-<div class="flex min-w-0 snap-x overflow-x-auto px-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="@Label">
+@* Status tabs with a count pill on each. The tab row scrolls sideways on narrow screens instead of wrapping; a fade at the right edge shows there is more. *@
+<div class="flex min-w-0 snap-x overflow-x-auto px-1.5 [scrollbar-width:none] max-sm:pr-8 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%_-_2rem),transparent)] [&::-webkit-scrollbar]:hidden" role="group" aria-label="@Label">
     @foreach (var t in Tabs)
     {
         var active = t.Value == Selected;

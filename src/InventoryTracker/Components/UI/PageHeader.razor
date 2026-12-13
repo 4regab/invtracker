@@ -1,4 +1,4 @@
-<PageTitle>@Title · Inventory Tracker</PageTitle>
+<PageTitle>@(DocumentTitle ?? Title) · Inventory Tracker</PageTitle>
 
 <header class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between lg:mb-8">
     <div class="min-w-0">
@@ -25,6 +25,9 @@
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public string? Description { get; set; }
+
+    /// <summary>Browser tab title when it should differ from the heading (for example a greeting).</summary>
+    [Parameter] public string? DocumentTitle { get; set; }
 
     /// <summary>Small label above the title, for example the section name.</summary>
     [Parameter] public string? Eyebrow { get; set; }

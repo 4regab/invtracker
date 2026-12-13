@@ -7,7 +7,7 @@
 
 <PageHeader Title="Locations" Description="Where stock is kept, so every movement says where it happened.">
     <Actions>
-        <button type="button" class="btn btn-primary" disabled="@(Items is null)" @onclick="OpenAdd">
+        <button type="button" class="btn btn-secondary" disabled="@(Items is null)" @onclick="OpenAdd">
             <Icon Name="plus" Class="size-4" Stroke="2" />Add location
         </button>
     </Actions>
@@ -34,7 +34,7 @@ else if (Items.Count == 0)
 {
     <div class="card">
         <CatalogEmpty Kind="locations" Title="No locations yet" Description="Add a place such as Main Warehouse or Front Store. You pick one for every stock movement.">
-            <button type="button" class="btn btn-primary" @onclick="OpenAdd">
+            <button type="button" class="btn btn-secondary" @onclick="OpenAdd">
                 <Icon Name="plus" Class="size-4" Stroke="2" />Add location
             </button>
         </CatalogEmpty>
@@ -68,7 +68,7 @@ else
                     <tr>
                         <th scope="col">Location</th>
                         <th scope="col">Section</th>
-                        <th scope="col" class="num w-px">Movements</th>
+                        <th scope="col" class="w-px text-center">Movements</th>
                         <th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
                     </tr>
                 </thead>
@@ -92,7 +92,7 @@ else
                                     <span class="inline-block max-w-full rounded-md bg-sunken px-2 py-0.5 text-sm font-medium break-words text-ink-soft shadow-[inset_0_0_0_1px_oklch(0.24_0.02_160/0.06)]">@l.Section</span>
                                 }
                             </td>
-                            <td class="num w-px"><CountPill Count="l.TransactionCount" Unit="movements" /></td>
+                            <td class="w-px text-center"><CountPill Count="l.TransactionCount" Unit="movements" /></td>
                             <td class="w-px">
                                 <div class="flex justify-end gap-0.5 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0">
                                     <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Edit" aria-label="@($"Edit {l.Name}")" @onclick="() => OpenEdit(l)">

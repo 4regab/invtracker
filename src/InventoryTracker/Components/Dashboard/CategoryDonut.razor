@@ -1,6 +1,7 @@
 @using System.Globalization
+@using InventoryTracker.Components.Catalog
 
-@* Value by category: ring chart plus a legend with peso value and share. The six biggest categories get their own colour, the rest are grouped as "Other". *@
+@* Value by category: ring chart plus a legend with peso value and share. The six biggest categories get their own colour (the same one the catalog pages use), the rest are grouped as "Other". *@
 @if (Slices.Count == 0)
 {
     <p class="p-5 text-sm text-ink-soft">No stock on hand yet.</p>
@@ -51,12 +52,6 @@ else
 
     private const int Named = 6;
 
-    // Muted, distinguishable hues that sit with the green ledger palette. Red and amber stay reserved for stock status.
-    private static readonly string[] Palette =
-    [
-        "oklch(0.46 0.09 160)", "oklch(0.62 0.09 215)", "oklch(0.74 0.1 90)",
-        "oklch(0.55 0.1 255)", "oklch(0.7 0.07 150)", "oklch(0.62 0.08 55)",
-    ];
     private const string OtherColor = "oklch(0.72 0.012 95)";
 
     private decimal Total => Items.Where(c => c.StockValue > 0).Sum(c => c.StockValue);
@@ -71,7 +66,7 @@ else
             var list = new List<Slice>();
             var head = rows.Count > Named + 1 ? Named : rows.Count;
             for (var i = 0; i < head; i++)
-                list.Add(new Slice(rows[i].CategoryName, rows[i].StockValue, (double)(rows[i].StockValue / total * 100), Palette[i]));
+                list.Add(new Slice(rows[i].CategoryName, rows[i].StockValue, (double)(rows[i].StockValue / total * 100), CatalogPalette.Color(rows[i].CategoryId)));
             if (rows.Count > head)
             {
                 var rest = rows.Skip(head).Sum(c => c.StockValue);

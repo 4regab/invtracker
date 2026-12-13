@@ -29,7 +29,8 @@
     </aside>
 
     <div class="min-w-0">
-    <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-paper px-4 sm:px-6 lg:px-8">
+    <header class="sticky top-0 z-30 h-14 border-b border-line bg-paper">
+      <div class="mx-auto flex h-full w-full max-w-7xl items-center gap-2 px-4 sm:px-6 lg:px-8">
         <button type="button" class="btn btn-ghost btn-icon -ml-2 lg:hidden" aria-label="Open menu" aria-haspopup="dialog" aria-expanded="@drawerOpen" @onclick="() => drawerOpen = true">
             <Icon Name="menu" />
         </button>
@@ -52,10 +53,11 @@
             </a>
         }
         <button type="button" class="btn btn-primary ml-auto" @onclick="() => Launcher.Open()">
-            <Icon Name="plus" Class="size-4" Stroke="2.25" />
+            <Icon Name="plus" Class="size-4" Stroke="2" />
             <span class="hidden sm:inline">Record movement</span>
             <span class="sm:hidden">Record</span>
         </button>
+      </div>
     </header>
 
     <main id="main" tabindex="-1" class="@("mx-auto w-full max-w-7xl px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8 " + (navigated ? "page-anim" : null))">

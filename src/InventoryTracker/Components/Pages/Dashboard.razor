@@ -7,32 +7,16 @@
 @inject StockMovementLauncher Launcher
 @inject ToastService Toasts
 
-<PageTitle>Dashboard · Inventory Tracker</PageTitle>
-
-<header class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between lg:mb-8">
-    <div class="min-w-0">
-        <p class="eyebrow">@DateTime.Now.ToString("dddd, d MMMM yyyy", Fmt.Ph)</p>
-        <h1 class="mt-1.5 text-2xl font-semibold tracking-tight sm:text-3xl" tabindex="-1">@Greeting</h1>
-        <p class="mt-1 text-sm text-ink-soft sm:text-base">
-            @if (Data is null)
-            {
-                <span>Here is your stock position.</span>
-            }
-            else
-            {
-                <span>@Fmt.Number(Data.Summary.MovementsLast7Days) @(Data.Summary.MovementsLast7Days == 1 ? "movement" : "movements") recorded in the last 7 days.</span>
-            }
-        </p>
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
+<PageHeader DocumentTitle="Dashboard" Eyebrow="@(DateTime.Now.ToString("dddd, d MMMM yyyy", Fmt.Ph))" Title="@Greeting" Description="@Summary">
+    <Actions>
         <button type="button" class="btn btn-secondary" @onclick="@(() => Launcher.Open(null, "IN"))">
             <Icon Name="arrow-down-to-line" Class="size-4" Stroke="2" />Stock in
         </button>
         <button type="button" class="btn btn-secondary" @onclick="@(() => Launcher.Open(null, "OUT"))">
             <Icon Name="arrow-up-from-line" Class="size-4" Stroke="2" />Stock out
         </button>
-    </div>
-</header>
+    </Actions>
+</PageHeader>
 
 @if (loadError is not null)
 {
@@ -164,7 +148,7 @@ else
                 else if (Data.Recent.Count == 0)
                 {
                     <EmptyState Title="No movements yet" Description="Record the first stock in or stock out to start the ledger.">
-                        <button type="button" class="btn btn-primary" @onclick="@(() => Launcher.Open())">Record movement</button>
+                        <button type="button" class="btn btn-secondary" @onclick="@(() => Launcher.Open())">Record movement</button>
                     </EmptyState>
                 }
                 else
@@ -218,6 +202,10 @@ else
 
     private string? loadError;
     private string firstName = "";
+
+    private string Summary => Data is null
+        ? "Here is your stock position."
+        : $"{Fmt.Number(Data.Summary.MovementsLast7Days)} {(Data.Summary.MovementsLast7Days == 1 ? "movement" : "movements")} recorded in the last 7 days.";
 
     private string Greeting
     {
