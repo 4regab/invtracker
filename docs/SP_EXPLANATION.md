@@ -9,7 +9,7 @@ A **stored procedure** is a named, saved piece of SQL that lives inside the data
 Why this project uses them for everything the app does:
 
 - **One place for the rules.** Checks such as "stock cannot go below zero" or "an SKU must be unique" are written once, inside the database, not copied into every screen.
-- **Security.** The app signs in as `invtracker_app`, which may run the procedures (`EXECUTE`) and nothing else: no table access and no `SELECT` on the views either (see section 6). Parameters are passed as values, never glued into SQL text, so SQL injection is not possible.
+- **Security.** The app signs in as `invtracker_app` (when `setup.ps1` created it; see section 6), which may run the procedures (`EXECUTE`) and nothing else: no table access and no `SELECT` on the views either (see section 6). Parameters are passed as values, never glued into SQL text, so SQL injection is not possible.
 - **All or nothing.** A write procedure runs inside one transaction. If any step fails, every step is undone.
 - **Reuse.** The Products screen, the movement sheet and the dashboard all call the same `sp_GetProducts` or `sp_RecordStockMovement`.
 
@@ -1769,7 +1769,7 @@ screen  ->  stored procedure  ->  view  ->  table
 ```
 
 - A **view** is a saved `SELECT`. It joins tables and works out values (stock value, status OK/LOW/OUT, signed quantity) in one place. All 9 views are listed in [DDR.md](DDR.md#views).
-- A **read procedure** selects from a view and adds the filtering, sorting and paging, and checks its parameters. 15 of the 16 read procedures read only views; `sp_GetAdminForLogin` reads Admins directly because no view may expose the password hash.
+- A **read procedure** checks its parameters and adds the filtering, sorting and paging on top of a view. 15 of the 16 read procedures read only views; `sp_GetAdminForLogin` reads Admins directly because no view may expose the password hash.
 - A **write procedure** checks the input and changes the tables inside a transaction.
 
 **Ownership chaining.** `security.sql` creates the login `invtracker_app` and the role `app_executor`. The role gets `EXECUTE` on the 33 procedures and nothing else: no `SELECT` on any view, and an explicit `DENY` on all 6 tables and on the sequence. This is least privilege, and it works because of ownership chaining: every view, procedure, table and the sequence belong to the same owner, `dbo`, in the same database. When a procedure owned by `dbo` reads a view or a table owned by `dbo`, SQL Server checks the permission on the procedure only, not on the view or table behind it. The app never queries a view itself (its procedures do), so a `SELECT` grant on the views would only add risk. So `invtracker_app` can run `sp_RecordStockMovement` (which updates Products and inserts into StockTransactions) and `sp_GetProducts` (which reads `vw_InventoryOverview`), but a plain `SELECT * FROM dbo.Products` or `SELECT * FROM dbo.vw_InventoryOverview` from the same login fails with error 229. `security.sql` proves this with `EXECUTE AS USER`. This holds when the app uses `invtracker_app`; `setup.ps1` sets it up, and on a Windows-only server it falls back to Windows sign-in (see Q1 below).

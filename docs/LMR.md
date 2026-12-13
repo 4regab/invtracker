@@ -161,7 +161,7 @@ The alternative, if the shop ever needs stock per location, is a table `ProductS
 | Triggers | 1 |
 | Sequences | 1 |
 
-### Views (the read procedures select from these)
+### Views (15 of the 16 read procedures select from these)
 
 | View | Purpose |
 |---|---|
@@ -177,7 +177,7 @@ The alternative, if the shop ever needs stock per location, is a table `ProductS
 
 ### Stored procedures (the app calls only these)
 
-The app has no SQL text in its C# code. Every screen calls one of these 33 stored procedures. The 17 that write data each run in one transaction with `TRY/CATCH` and raise user-facing errors with codes 50001 to 50006 (50007 comes from the trigger below). The 16 read-only ones select from the views and check their parameters. 15 of the 16 read procedures read only views; sp_GetAdminForLogin reads Admins directly because no view may expose the password hash. Details, parameters and real output for each are in [SP_EXPLANATION.md](SP_EXPLANATION.md).
+The app has no SQL text in its C# code. Every screen calls one of these 33 stored procedures. The 17 that write data each run in one transaction with `TRY/CATCH` and raise user-facing errors with codes 50001 to 50006 (50007 comes from the trigger below). The 16 read-only ones check their parameters and select from the views, except `sp_GetAdminForLogin`. 15 of the 16 read procedures read only views; sp_GetAdminForLogin reads Admins directly because no view may expose the password hash. Details, parameters and real output for each are in [SP_EXPLANATION.md](SP_EXPLANATION.md).
 
 | Procedure | Type | Purpose |
 |---|---|---|

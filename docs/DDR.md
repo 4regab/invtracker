@@ -272,7 +272,7 @@ The stock ledger. One row for every stock movement: units received (IN), removed
 
 ## Views
 
-There are 9 views. The read procedures select from them. The app never queries a view itself and its login has no permission on the views; the procedures reach them through ownership chaining.
+There are 9 views. 15 of the 16 read procedures select from them (`sp_GetAdminForLogin` reads Admins directly). The app never queries a view itself and its login has no permission on the views; the procedures reach them through ownership chaining.
 
 | View | Source tables | Used by | Purpose |
 |---|---|---|---|
@@ -429,7 +429,7 @@ One row per day that had at least one movement: units in, units out, net count c
 
 ## Stored procedures
 
-The app talks to the database only through these 33 stored procedures (17 write, 16 read). Every write procedure uses `SET NOCOUNT ON` and `SET XACT_ABORT ON`, runs in one transaction inside `TRY/CATCH`, trims text input, and raises business errors with `THROW`. Read procedures use `SET NOCOUNT ON`, check their parameters and select from the views. 15 of the 16 read procedures read only views; sp_GetAdminForLogin reads Admins directly because no view may expose the password hash. Text parameters are declared one character longer than the column, so too-long input is refused with error 50005 instead of being cut off silently. Step-by-step explanations with real output are in [SP_EXPLANATION.md](SP_EXPLANATION.md).
+The app talks to the database only through these 33 stored procedures (17 write, 16 read). Every write procedure uses `SET NOCOUNT ON` and `SET XACT_ABORT ON`, runs in one transaction inside `TRY/CATCH`, trims text input, and raises business errors with `THROW`. Read procedures use `SET NOCOUNT ON` and check their parameters. 15 of the 16 read procedures read only views; sp_GetAdminForLogin reads Admins directly because no view may expose the password hash. Text parameters are declared one character longer than the column, so too-long input is refused with error 50005 instead of being cut off silently. Step-by-step explanations with real output are in [SP_EXPLANATION.md](SP_EXPLANATION.md).
 
 ### Error codes
 
