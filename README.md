@@ -23,6 +23,15 @@ Stock tracking for a small hardware and home-supply store, built with Blazor (.N
 - Full backup script: database check, full backup, log backup, then `RESTORE VERIFYONLY` to check the backup files are complete and readable.
 - 307 database tests.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Dashboard](docs/screenshots/02-dashboard.png)<br>**Dashboard.** Stock value, items to reorder, 14-day stock flow and recent movements. | ![Products](docs/screenshots/03-products.png)<br>**Products.** Search, filter by status, and see each stock level against its reorder level. |
+| ![Stock movements](docs/screenshots/04-transactions.png)<br>**Stock movements.** The full history with filters, slip numbers and CSV export. | ![Record movement](docs/screenshots/06-record-movement.png)<br>**Record movement.** Stock out of 3 units, with a before and after preview (not submitted). |
+| ![Low stock](docs/screenshots/05-alerts.png)<br>**Low stock.** Items to reorder, grouped by supplier with contact details. | ![Login](docs/screenshots/01-login.png)<br>**Sign in.** Admin login with a demo account. |
+
+Phone view (390 px wide): [dashboard](docs/screenshots/m-01-dashboard.png), [stock movements](docs/screenshots/m-02-transactions.png), [record movement](docs/screenshots/m-03-record-movement.png).
 ## How the app talks to the database
 
 There is no SQL text in the C# code. Every screen calls a stored procedure by name (`CommandType.StoredProcedure`), and the read procedures select from the views. The login the app uses is not allowed to read or change any table directly. Every procedure is explained, with real output, in [docs/SP_EXPLANATION.md](docs/SP_EXPLANATION.md).

@@ -38,6 +38,20 @@ public static class Fmt
         return Date(value);
     }
 
+    /// <summary>
+    /// Initials of a person: first letter of the first word plus first letter of the last word, uppercase.
+    /// "Juan Dela Cruz" gives "JC", "Maria Santos" gives "MS", "Juan" gives "J". Words with no letter are skipped. No letters gives "?".
+    /// </summary>
+    public static string Initials(string? name)
+    {
+        var letters = (name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w.FirstOrDefault(char.IsLetter))
+            .Where(c => c != default)
+            .ToArray();
+        if (letters.Length == 0) return "?";
+        return (letters.Length == 1 ? letters[0].ToString() : $"{letters[0]}{letters[^1]}").ToUpperInvariant();
+    }
+
     /// <summary>"Stock in", "Stock out" or "Adjustment".</summary>
     public static string ChangeTypeLabel(string changeType) => changeType switch
     {

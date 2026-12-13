@@ -1,21 +1,10 @@
-<span class="@($"grid shrink-0 place-items-center rounded-full font-display font-semibold {Tone} {Class}")" aria-hidden="true">@Initials</span>
+<span class="@($"grid shrink-0 place-items-center rounded-full font-display font-semibold {Tone} {Class}")" aria-hidden="true">@Fmt.Initials(Name)</span>
 
 @code {
     [Parameter, EditorRequired] public string Name { get; set; } = "";
 
     /// <summary>Size and text size, for example "size-9 text-sm".</summary>
     [Parameter] public string Class { get; set; } = "size-8 text-xs";
-
-    private string Initials
-    {
-        get
-        {
-            var parts = Name.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length == 0) return "?";
-            var text = parts.Length == 1 ? parts[0][..1] : parts[0][..1] + parts[^1][..1];
-            return text.ToUpperInvariant();
-        }
-    }
 
     // The same name always gets the same colour, so a person is easy to spot down a list.
     private string Tone => (Name.Aggregate(0, (sum, c) => sum + c) % 4) switch

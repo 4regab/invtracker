@@ -79,7 +79,7 @@ SET @n = N'Seed: exactly 40 products'; INSERT @R VALUES (@n, CASE WHEN (SELECT C
 
 SET @n = N'Seed: exactly 38 active and 2 archived products'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM dbo.Products WHERE IsActive = 1) = 38 AND (SELECT COUNT(*) FROM dbo.Products WHERE IsActive = 0) = 2 THEN 1 ELSE 0 END);
 
-SET @n = N'Seed: exactly 150 stock transactions'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM dbo.StockTransactions) = 150 THEN 1 ELSE 0 END);
+SET @n = N'Seed: exactly 150 stock movements'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM dbo.StockTransactions) = 150 THEN 1 ELSE 0 END);
 
 SET @n = N'Seed: exactly 6 LOW active products'; INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM dbo.vw_InventoryOverview WHERE IsActive = 1 AND StockStatus = 'LOW') = 6 THEN 1 ELSE 0 END);
 

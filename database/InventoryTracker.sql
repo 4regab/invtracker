@@ -183,7 +183,8 @@ GO
 /* ---------------------------------------------------------------------
    Products: the items the store sells.
    CurrentStock is kept in step with StockTransactions by
-   sp_RecordStockMovement (the only place stock changes).
+   sp_RecordStockMovement (the only way stock changes after a product is created;
+   sp_AddProduct can set opening stock).
    A product is archived (IsActive = 0), never deleted, so history stays.
    SKU format: 2 letters, dash, 3 letters or digits, dash, 3 letters or digits
    (HT-HAM-016). The first two letters show the category: HT Hand Tools,
@@ -764,7 +765,7 @@ GO
 /* ---------------------------------------------------------------------
    sp_AddProduct
    Purpose : Add a product. If @InitialStock > 0 it also writes an 'IN'
-             transaction "Opening stock" in the same transaction.
+             movement "Opening stock" in the same transaction.
    Params  : @SKU (shape HT-HAM-016), @Name, @Description (optional),
              @UnitPrice (0.01 to 9,999,999.99), @ReorderLevel (0 to 100,000),
              @CategoryId, @SupplierId (optional),
@@ -1035,7 +1036,8 @@ GO
 
 /* ---------------------------------------------------------------------
    sp_RecordStockMovement
-   Purpose : The ONLY way stock changes. Locks the product row, works out
+   Purpose : The only way stock changes after a product is created (sp_AddProduct
+             can set opening stock). Locks the product row, works out
              the new stock, updates the product and writes the ledger row
              (the ReferenceNo slip number is filled by the table DEFAULT),
              all in one transaction.
@@ -1837,7 +1839,7 @@ GO
    Params  : @LocationId
    Result  : none
    Errors  : 50001 location not found
-             50004 at least one stock transaction uses it
+             50004 at least one stock movement uses it
    Called by: CatalogRepository.DeleteLocationAsync on Locations -> Delete
    --------------------------------------------------------------------- */
 CREATE PROCEDURE dbo.sp_DeleteLocation
