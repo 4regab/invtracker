@@ -18,6 +18,15 @@ public sealed class ProductRepository(Db db)
         });
     }
 
+    /// <summary>Calls sp_GetProductStatusCounts. Tab counts for the Products page, for the same search, category and supplier filters.</summary>
+    public Task<ProductStatusCounts> GetStatusCountsAsync(string? search = null, int? categoryId = null, int? supplierId = null) =>
+        db.ExecuteSingleAsync<ProductStatusCounts>("sp_GetProductStatusCounts", new
+        {
+            Search = string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
+            CategoryId = categoryId,
+            SupplierId = supplierId,
+        });
+
     /// <summary>Calls sp_GetProduct. Returns null when the product does not exist.</summary>
     public Task<InventoryItem?> GetAsync(int productId) =>
         db.ExecuteFirstOrDefaultAsync<InventoryItem>("sp_GetProduct", new { ProductId = productId });

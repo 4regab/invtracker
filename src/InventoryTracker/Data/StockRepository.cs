@@ -37,6 +37,18 @@ public sealed class StockRepository(Db db)
         return new PagedResult<TransactionRow>(items, items.Count > 0 ? items[0].TotalCount : 0);
     }
 
+    /// <summary>Calls sp_GetTransactionTotals. One row of totals (IN, OUT, ADJUSTMENT) for everything that matches the filter.</summary>
+    public Task<TransactionTotals> GetTransactionTotalsAsync(TransactionFilter? filter) =>
+        db.ExecuteSingleAsync<TransactionTotals>("sp_GetTransactionTotals", new
+        {
+            Search = string.IsNullOrWhiteSpace(filter?.Search) ? null : filter.Search.Trim(),
+            ChangeType = string.IsNullOrWhiteSpace(filter?.ChangeType) ? null : filter.ChangeType,
+            filter?.ProductId,
+            filter?.LocationId,
+            FromDate = filter?.From?.ToDateTime(TimeOnly.MinValue),
+            ToDate = filter?.To?.ToDateTime(TimeOnly.MinValue),
+        });
+
     /// <summary>Calls sp_GetTransactionHistory with page size 0 (all rows), newest first. Used for the CSV export.</summary>
     // ponytail: loads all rows into memory. Fine for a small store; switch to Dapper QueryUnbufferedAsync if history grows past ~100k rows.
     public Task<IReadOnlyList<TransactionRow>> ListTransactionsAsync(TransactionFilter? filter) =>

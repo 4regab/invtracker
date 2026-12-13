@@ -15,27 +15,7 @@ public sealed class FlowDay
 
     public const int Span = 14;
 
-    /// <summary>First calendar day the chart covers (today minus 13).</summary>
-    public static DateTime FirstDay => DateTime.Today.AddDays(1 - Span);
-
-    /// <summary>Groups ledger rows into one entry per calendar day, oldest first, with zero-filled gaps.</summary>
-    public static List<FlowDay> Build(IEnumerable<Data.TransactionRow> rows)
-    {
-        var byDay = rows.GroupBy(r => r.CreatedAt.Date).ToDictionary(g => g.Key);
-        var first = FirstDay;
-        var days = new List<FlowDay>(Span);
-        for (var i = 0; i < Span; i++)
-        {
-            var d = first.AddDays(i);
-            var list = byDay.TryGetValue(d, out var g) ? g.AsEnumerable() : [];
-            days.Add(new FlowDay
-            {
-                Date = d,
-                StockIn = list.Where(r => r.ChangeType == "IN").Sum(r => r.SignedQuantity),
-                StockOut = list.Where(r => r.ChangeType == "OUT").Sum(r => -r.SignedQuantity),
-                Adjusted = list.Where(r => r.ChangeType == "ADJUSTMENT").Sum(r => r.SignedQuantity),
-            });
-        }
-        return days;
-    }
+    /// <summary>Maps the rows of sp_GetStockFlow (one per day, oldest first, empty days already zero) to chart days.</summary>
+    public static List<FlowDay> Build(IEnumerable<Data.StockFlowRow> rows) =>
+        [.. rows.Select(r => new FlowDay { Date = r.Day, StockIn = r.StockIn, StockOut = r.StockOut, Adjusted = r.AdjustNet })];
 }

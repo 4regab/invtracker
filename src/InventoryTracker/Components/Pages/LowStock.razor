@@ -3,7 +3,6 @@
 @implements IAsyncDisposable
 @using System.Text
 @inject StockRepository Stock
-@inject ProductRepository Products
 @inject StockMovementLauncher Launcher
 @inject ToastService Toasts
 @inject IJSRuntime Js
@@ -149,7 +148,6 @@ else
 
     // Carried from the server-rendered page to the live page so the list is not loaded twice.
     [PersistentState] public List<LowStockAlert>? Items { get; set; }
-    [PersistentState] public Dictionary<int, decimal>? Prices { get; set; }
 
     private string? loadError;
     private string? copiedKey;
@@ -162,18 +160,15 @@ else
             {
                 var first = g.First();
                 var has = g.Key != 0;
-                var priced = g.Where(a => Prices?.ContainsKey(a.ProductId) == true).ToList();
                 return new SupplierGroup(has ? "s" + g.Key : "none", g.Key, has ? first.SupplierName ?? "Supplier" : "No supplier set", has,
                     first.SupplierContact, first.SupplierPhone, first.SupplierEmail, [.. g],
-                    priced.Count > 0 ? priced.Sum(a => Prices![a.ProductId] * a.ShortBy) : null);
+                    g.Sum(a => a.RestockCost));
             })
             .OrderBy(g => g.HasSupplier ? 0 : 1)
             .ThenByDescending(g => g.Rows.Any(a => a.StockStatus == "OUT"))
             .ThenByDescending(g => g.Units);
 
-    private decimal? Cost => Items is { Count: > 0 } && Prices is { Count: > 0 } && Items.Any(a => Prices.ContainsKey(a.ProductId))
-        ? Items.Where(a => Prices.ContainsKey(a.ProductId)).Sum(a => Prices[a.ProductId] * a.ShortBy)
-        : null;
+    private decimal? Cost => Items is { Count: > 0 } ? Items.Sum(a => a.RestockCost) : null;
 
     private string Summary
     {
@@ -194,24 +189,10 @@ else
         try
         {
             Items ??= [.. await Stock.GetLowStockAsync()];
-            if (Items.Count > 0) Prices ??= await LoadPricesAsync();
         }
         catch (AppException ex)
         {
             loadError = ex.Message;
-        }
-    }
-
-    // The alert view has no price, so read it from the product list. If that fails the page shows units short instead of pesos.
-    private async Task<Dictionary<int, decimal>> LoadPricesAsync()
-    {
-        try
-        {
-            return (await Products.ListAsync(new ProductFilter(IsActive: true))).ToDictionary(p => p.ProductId, p => p.UnitPrice);
-        }
-        catch (AppException)
-        {
-            return [];
         }
     }
 
@@ -221,7 +202,6 @@ else
         try
         {
             Items = [.. await Stock.GetLowStockAsync()];
-            if (Items.Count > 0) Prices ??= await LoadPricesAsync();
         }
         catch (AppException ex)
         {
@@ -238,7 +218,6 @@ else
                 try
                 {
                     Items = [.. await Stock.GetLowStockAsync()];
-                    if (Items.Count > 0) Prices ??= await LoadPricesAsync();
                     loadError = null;
                 }
                 catch (AppException ex)

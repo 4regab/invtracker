@@ -265,7 +265,7 @@ else
                 <div>
                     <label for="prod-sku" class="label">SKU</label>
                     <InputText id="prod-sku" class="input font-mono uppercase" @bind-Value="form.Sku" autocomplete="off" spellcheck="false" aria-describedby="prod-sku-hint" />
-                    <p id="prod-sku-hint" class="hint">Stored in capitals, for example HW-HAM-016. Must be unique.</p>
+                    <p id="prod-sku-hint" class="hint">Stored in capitals, for example HT-HAM-016. Must be unique.</p>
                     <ValidationMessage For="() => form.Sku" />
                 </div>
                 <div>
@@ -422,11 +422,9 @@ else
     // The product rows are not: the carried state is limited to 32 KB and 38 products already fill it.
     [PersistentState] public LookupData? Lookups { get; set; }
 
-    // Every product that matches search, category and supplier, archived ones too. The status tabs are cut from this list in the page,
-    // which is how each tab gets its count without extra database calls.
-    private List<InventoryItem>? all;
+    // The products of the selected tab, filtered by the database (sp_GetProducts). The tab counts come from sp_GetProductStatusCounts.
     private List<InventoryItem>? items;
-    private int countAll, countOk, countLow, countOut, countArchived;
+    private ProductStatusCounts counts = new();
 
     private Sheet? sheet;
     private bool sheetOpen;
@@ -471,11 +469,11 @@ else
 
     private IReadOnlyList<StatusTabs.StatusTab> Tabs =>
     [
-        new("", "All", countAll),
-        new("OK", "In stock", countOk, "bg-brand-500"),
-        new("LOW", "Low", countLow, "bg-low-dot"),
-        new("OUT", "Out", countOut, "bg-out-dot"),
-        new("ARCHIVED", "Archived", countArchived),
+        new("", "All", counts.AllActive),
+        new("OK", "In stock", counts.InStock, "bg-brand-500"),
+        new("LOW", "Low", counts.Low, "bg-low-dot"),
+        new("OUT", "Out", counts.OutOfStock, "bg-out-dot"),
+        new("ARCHIVED", "Archived", counts.Archived),
     ];
 
     private IReadOnlyList<FilterChips.FilterChip> Chips
@@ -520,8 +518,7 @@ else
         try
         {
             Lookups ??= await LoadLookupsAsync();
-            all = [.. await ProductRepo.ListAsync(Filter())];
-            Apply();
+            (items, counts) = await LoadProductsAsync();
         }
         catch (AppException ex)
         {
@@ -530,13 +527,13 @@ else
     }
 
     // Runs when the link changes while the page stays open (for example a link to /products?status=LOW).
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         var next = NormalizeStatus(StatusQuery);
         if (next == status) return;
         status = next;
         page = 1;
-        Apply();
+        await ReloadItemsAsync();
     }
 
     private static string? NormalizeStatus(string? value) => value?.Trim().ToUpperInvariant() switch
@@ -548,25 +545,16 @@ else
         _ => null,
     };
 
-    // Status is not sent to the database: the tabs need the counts for every status, so one list is loaded and cut here.
-    private ProductFilter Filter() => new(search, categoryId, supplierId, null, null);
+    // The tab is sent to the database: OK, LOW and OUT as the status, Archived as inactive products. All is active products.
+    private ProductFilter Filter() => new(search, categoryId, supplierId, status is "OK" or "LOW" or "OUT" ? status : null, status != "ARCHIVED");
 
-    // Counts every tab and builds the list for the selected one.
-    private void Apply()
+    // The rows of the selected tab and the count behind every tab, for the same search, category and supplier.
+    private async Task<(List<InventoryItem> Rows, ProductStatusCounts Counts)> LoadProductsAsync()
     {
-        var rows = all ?? [];
-        var active = rows.Where(p => p.IsActive).ToList();
-        countAll = active.Count;
-        countOk = active.Count(p => p.StockStatus == "OK");
-        countLow = active.Count(p => p.StockStatus == "LOW");
-        countOut = active.Count(p => p.StockStatus == "OUT");
-        countArchived = rows.Count - active.Count;
-        items = all is null ? null : status switch
-        {
-            null => active,
-            "ARCHIVED" => [.. rows.Where(p => !p.IsActive)],
-            var s => [.. active.Where(p => p.StockStatus == s)],
-        };
+        var rows = ProductRepo.ListAsync(Filter());
+        var tally = ProductRepo.GetStatusCountsAsync(search, categoryId, supplierId);
+        await Task.WhenAll(rows, tally);
+        return ([.. rows.Result], tally.Result);
     }
 
     private async Task<LookupData> LoadLookupsAsync()
@@ -589,8 +577,7 @@ else
         try
         {
             Lookups = await LoadLookupsAsync();
-            all = [.. await ProductRepo.ListAsync(Filter())];
-            Apply();
+            (items, counts) = await LoadProductsAsync();
         }
         catch (AppException ex)
         {
@@ -605,10 +592,10 @@ else
         refreshing = true;
         try
         {
-            var rows = await ProductRepo.ListAsync(Filter());
+            var (rows, tally) = await LoadProductsAsync();
             if (version != loadVersion) return;
-            all = [.. rows];
-            Apply();
+            items = rows;
+            counts = tally;
         }
         catch (AppException ex)
         {
@@ -636,14 +623,14 @@ else
     private void OnPage(int next) => page = next;
 
     // Tabs value "" means All.
-    private void OnTabSelected(string value)
+    private async Task OnTabSelected(string value)
     {
         var next = value.Length == 0 ? null : value;
         if (next == status) return;
         status = next;
         page = 1;
-        Apply();
         Nav.NavigateTo(Nav.GetUriWithQueryParameter("status", next), replace: true);
+        await ReloadItemsAsync();
     }
 
     private Task RemoveChipAsync(string key)

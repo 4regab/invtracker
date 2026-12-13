@@ -339,12 +339,12 @@
         loadError = null;
         try
         {
-            // The totals cover the whole filter (history is a few hundred rows), so they load only when the filter changes.
+            // The totals cover the whole filter, so they load only when the filter changes.
             var needTotals = refreshTotals || Summary is null || SummaryKey != query.FilterKey;
             var pageTask = Stock.GetTransactionsAsync(query.ToFilter(), query.Page, PageSize);
-            var rowsTask = needTotals ? Stock.ListTransactionsAsync(query.ToFilter()) : null;
+            var totalsTask = needTotals ? Stock.GetTransactionTotalsAsync(query.ToFilter()) : null;
             var result = await pageTask;
-            var rows = rowsTask is null ? null : await rowsTask;
+            var totals = totalsTask is null ? null : await totalsTask;
             if (seq != loadSeq) return; // a newer request has started; drop this answer
 
             // A page past the end (for example after a filter change from a bookmarked link) falls back to the last page.
@@ -356,9 +356,9 @@
             }
             Result = result;
             LoadedKey = query.Key;
-            if (rows is not null)
+            if (totals is not null)
             {
-                Summary = Tally(rows);
+                Summary = new Totals(totals.InUnits, totals.OutUnits, totals.AdjustNet, totals.Movements, totals.InCount, totals.OutCount, totals.AdjustCount);
                 SummaryKey = query.FilterKey;
             }
         }
@@ -370,21 +370,6 @@
         {
             if (seq == loadSeq) loading = false;
         }
-    }
-
-    private static Totals Tally(IReadOnlyList<TransactionRow> rows)
-    {
-        int inQty = 0, outQty = 0, adjust = 0, inN = 0, outN = 0, adjN = 0;
-        foreach (var r in rows)
-        {
-            switch (r.ChangeType)
-            {
-                case "IN": inQty += r.SignedQuantity; inN++; break;
-                case "OUT": outQty -= r.SignedQuantity; outN++; break;
-                default: adjust += r.SignedQuantity; adjN++; break;
-            }
-        }
-        return new Totals(inQty, outQty, adjust, rows.Count, inN, outN, adjN);
     }
 
     private Task ReloadAsync() => LoadAsync(Applied, refreshTotals: true);

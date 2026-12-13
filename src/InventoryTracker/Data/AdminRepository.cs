@@ -27,6 +27,13 @@ public sealed class AdminRepository(Db db, IPasswordHasher<AdminAccount> hasher)
             PasswordHash = hasher.HashPassword(new AdminAccount(), password),
         });
 
+    /// <summary>
+    /// Calls sp_GetAdminStatus. Returns true when the admin exists and is active. Used to sign out a deactivated admin
+    /// whose cookie or open circuit is still valid.
+    /// </summary>
+    public async Task<bool> IsActiveAsync(int adminId) =>
+        (await db.ExecuteFirstOrDefaultAsync<AdminStatus>("sp_GetAdminStatus", new { AdminId = adminId })) is { IsActive: true };
+
     /// <summary>Calls sp_GetAdmins.</summary>
     public Task<IReadOnlyList<AdminListItem>> ListAsync() =>
         db.ExecuteListAsync<AdminListItem>("sp_GetAdmins");

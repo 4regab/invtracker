@@ -57,6 +57,9 @@ public sealed class LowStockAlert
     public int ReorderLevel { get; init; }
     public int ShortBy { get; init; }
     public string StockStatus { get; init; } = "LOW";
+    public decimal UnitPrice { get; init; }
+    /// <summary>ShortBy times UnitPrice: the cost to bring the product back to its reorder level.</summary>
+    public decimal RestockCost { get; init; }
 }
 
 public sealed class TransactionRow
@@ -143,6 +146,49 @@ public sealed class CategoryValue
     public int ActiveProducts { get; init; }
     public int Units { get; init; }
     public decimal StockValue { get; init; }
+}
+
+/// <summary>Row of sp_GetStockFlow: one calendar day of movements. Days with no movements are returned as zeros.</summary>
+public sealed class StockFlowRow
+{
+    public DateTime Day { get; init; }
+    /// <summary>Units received (IN rows).</summary>
+    public int StockIn { get; init; }
+    /// <summary>Units removed (OUT rows, positive number).</summary>
+    public int StockOut { get; init; }
+    /// <summary>Net units from stock counts (ADJUSTMENT rows, can be negative).</summary>
+    public int AdjustNet { get; init; }
+    public int Movements { get; init; }
+}
+
+/// <summary>Result of sp_GetTransactionTotals: totals for every movement that matches a filter. OutUnits is a positive number.</summary>
+public sealed class TransactionTotals
+{
+    public int InUnits { get; init; }
+    public int InCount { get; init; }
+    public int OutUnits { get; init; }
+    public int OutCount { get; init; }
+    public int AdjustNet { get; init; }
+    public int AdjustCount { get; init; }
+    public int Movements { get; init; }
+}
+
+/// <summary>Result of sp_GetProductStatusCounts: the count behind each tab on the Products page.</summary>
+public sealed class ProductStatusCounts
+{
+    /// <summary>Active products (InStock + Low + OutOfStock).</summary>
+    public int AllActive { get; init; }
+    public int InStock { get; init; }
+    public int Low { get; init; }
+    public int OutOfStock { get; init; }
+    public int Archived { get; init; }
+}
+
+/// <summary>Result of sp_GetAdminStatus.</summary>
+public sealed class AdminStatus
+{
+    public int AdminId { get; init; }
+    public bool IsActive { get; init; }
 }
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total);

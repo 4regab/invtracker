@@ -6,6 +6,7 @@ using InventoryTracker.Services;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -27,9 +28,21 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
+        // A deactivated admin is signed out on the next request after the 60-second recheck.
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var guard = context.HttpContext.RequestServices.GetRequiredService<AdminSessionGuard>();
+            if (context.Principal is null || !await guard.IsActiveAsync(context.Principal))
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
     });
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddSingleton<AdminSessionGuard>();
+builder.Services.AddScoped<AuthenticationStateProvider, RevalidatingAdminAuthenticationStateProvider>();
 
 // Brute-force guard: 10 login attempts per minute per client address. Everything else is unlimited.
 builder.Services.AddRateLimiter(options =>

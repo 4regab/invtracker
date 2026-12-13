@@ -241,17 +241,15 @@ else
         var low = Stock.GetLowStockAsync();
         var recent = Dash.GetRecentMovementsAsync(RecentShown);
         var categories = Dash.GetValueByCategoryAsync();
-        // The 14-day chart is built here from the ledger, because no procedure returns daily totals.
-        // ponytail: reads every row of the last 14 days. Fine for a small store; add a daily-totals procedure if this grows past a few thousand rows.
-        var ledger = Stock.ListTransactionsAsync(new TransactionFilter(From: DateOnly.FromDateTime(FlowDay.FirstDay)));
-        await Task.WhenAll(summary, low, recent, categories, ledger);
+        var flow = Dash.GetStockFlowAsync(FlowDay.Span);
+        await Task.WhenAll(summary, low, recent, categories, flow);
         return new DashboardData
         {
             Summary = summary.Result,
             Reorder = [.. low.Result],
             Recent = [.. recent.Result],
             Categories = [.. categories.Result],
-            Flow = FlowDay.Build(ledger.Result),
+            Flow = FlowDay.Build(flow.Result),
         };
     }
 
