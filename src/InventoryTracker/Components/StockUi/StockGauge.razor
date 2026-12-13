@@ -1,0 +1,40 @@
+<div class="@($"relative h-2 rounded-full bg-sunken {Class}")" role="img" aria-label="@Label">
+    @if (Preview is not null)
+    {
+        @* The stock before the change, kept faintly visible so the move reads as a distance. *@
+        <div class="absolute inset-0 rounded-full bg-ink/15 transition-[clip-path] duration-300 ease-out motion-reduce:transition-none" style="@Clip(Value)"></div>
+    }
+    <div class="@($"absolute inset-0 rounded-full transition-[clip-path,background-color] duration-300 ease-out motion-reduce:transition-none {FillTone}")" style="@Clip(Shown)"></div>
+    @if (Reorder > 0)
+    {
+        <span class="absolute top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-ink/45" style="@($"left:{Percent(Reorder):0.##}%")"></span>
+    }
+</div>
+
+@code {
+    /// <summary>Stock on hand.</summary>
+    [Parameter, EditorRequired] public int Value { get; set; }
+
+    /// <summary>Reorder level. Drawn as a tick on the bar.</summary>
+    [Parameter] public int Reorder { get; set; }
+
+    /// <summary>Stock after a pending change. The bar shows this and keeps the current stock as a ghost.</summary>
+    [Parameter] public int? Preview { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    private int Shown => Preview ?? Value;
+
+    // The bar spans twice the reorder level, so the tick sits mid-way and "healthy" has room to show.
+    private int Max => Math.Max(1, Math.Max(Reorder * 2, Math.Max(Value, Preview ?? 0)));
+
+    private double Percent(int n) => Math.Clamp(n * 100.0 / Max, 0, 100);
+
+    private string Clip(int n) => $"clip-path:inset(0 {100 - Percent(n):0.##}% 0 0 round 9999px)";
+
+    private string FillTone => Shown <= 0 ? "bg-out-dot" : Shown <= Reorder ? "bg-low-dot" : "bg-brand-500";
+
+    private string Label => Preview is null
+        ? $"{Value} in stock, reorder level {Reorder}"
+        : $"{Value} in stock now, {Preview} after this change, reorder level {Reorder}";
+}

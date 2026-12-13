@@ -7,19 +7,22 @@
 @inject StockRepository Stock
 @inject ToastService Toasts
 @inject IJSRuntime Js
+@using InventoryTracker.Components.StockUi
 
 @* The one "Record stock movement" form. Rendered once in MainLayout; opened with Launcher.Open(productId, changeType). *@
 <Sheet @ref="sheet" @bind-Open="open" Title="Record stock movement" Description="Stock in, stock out or a count correction.">
     <EditForm Model="formModel" OnSubmit="SubmitAsync" class="flex min-h-0 flex-1 flex-col" novalidate>
-        <div class="sheet-body space-y-5">
+        <div class="sheet-body space-y-6">
             <fieldset>
                 <legend class="label">Movement type</legend>
-                <div class="grid grid-cols-3 gap-1 rounded-card bg-sunken p-1">
+                <div class="grid grid-cols-3 gap-2">
                     @foreach (var t in Types)
                     {
-                        <label class="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-control px-2 text-sm font-medium text-ink-soft transition-colors hover:text-ink has-checked:bg-surface has-checked:shadow-card @TypeTone(t.Code) has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-500" @key="t.Code">
+                        <label class="group relative flex min-h-[4.75rem] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-card bg-surface px-2 py-3 text-sm font-medium text-ink-soft shadow-ring transition-[background-color,color,box-shadow,scale] duration-150 ease-out not-has-checked:hover:bg-sunken active:scale-[0.97] @TypeTone(t.Code) has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-500" @key="t.Code">
                             <input type="radio" name="mv-type" class="sr-only" value="@t.Code" checked="@(type == t.Code)" @onchange="() => SetType(t.Code)" />
-                            <Icon Name="@t.Icon" Class="hidden size-4 sm:block" Stroke="2" />
+                            <span class="grid size-8 place-items-center rounded-full bg-sunken transition-colors duration-150 group-has-checked:bg-surface">
+                                <Icon Name="@t.Icon" Class="size-[1.125rem]" Stroke="2" />
+                            </span>
                             <span>@t.Label</span>
                         </label>
                     }
@@ -33,7 +36,7 @@
                     <label for="mv-product" class="label">Product</label>
                     <div class="relative">
                         <Icon Name="search" Class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
-                        <input @ref="productInput" id="mv-product" type="text" role="combobox" class="input pl-9 @(ProductError is null ? null : "invalid")"
+                        <input @ref="productInput" id="mv-product" type="text" role="combobox" class="input min-h-11 pl-9 @(ProductError is null ? null : "invalid")"
                                placeholder="Search by SKU or name" autocomplete="off" autocapitalize="off" spellcheck="false"
                                aria-autocomplete="list" aria-haspopup="listbox" aria-controls="@(listOpen && Matches.Count > 0 ? "mv-listbox" : null)"
                                aria-expanded="@(listOpen ? "true" : "false")" aria-activedescendant="@ActiveId"
@@ -42,26 +45,32 @@
                                value="@productText" @oninput="OnProductInput" @onkeydown="OnProductKey" @onclick="OnProductFocus" @onblur="OnProductBlur" />
                         @if (listOpen && Matches.Count > 0)
                         {
-                            <ul id="mv-listbox" role="listbox" aria-label="Products" class="absolute inset-x-0 top-full z-10 mt-1 max-h-60 overflow-y-auto rounded-control bg-surface py-1 shadow-pop" @onmousedown:preventDefault>
+                            <ul id="mv-listbox" role="listbox" aria-label="Products" class="absolute inset-x-0 top-full z-10 mt-1.5 max-h-72 overflow-y-auto rounded-card bg-surface p-1 shadow-pop" @onmousedown:preventDefault>
                                 @for (var i = 0; i < Matches.Count; i++)
                                 {
                                     var p = Matches[i];
                                     var index = i;
                                     <li id="@OptionId(p)" role="option" aria-selected="@(index == activeIndex ? "true" : "false")" @key="p.ProductId"
-                                        class="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 @(index == activeIndex ? "bg-brand-50" : "hover:bg-sunken")"
+                                        class="flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-2.5 py-2 @(index == activeIndex ? "bg-brand-50" : "hover:bg-sunken")"
                                         @onmousedown="() => SelectProduct(p)" @onmousedown:preventDefault>
                                         <span class="min-w-0 flex-1">
                                             <span class="block truncate text-sm font-medium">@p.ProductName</span>
-                                            <span class="sku block truncate">@p.SKU</span>
+                                            <span class="mt-0.5 flex min-w-0 items-center gap-2">
+                                                <span class="@Chip">@p.SKU</span>
+                                                <span class="truncate text-xs text-ink-soft">@p.CategoryName</span>
+                                            </span>
                                         </span>
-                                        <span class="shrink-0 text-xs tabular-nums @StockTone(p)">@StockText(p)</span>
+                                        <span class="shrink-0 text-right">
+                                            <span class="block font-mono text-sm font-semibold tabular-nums @StockTone(p)">@Fmt.Number(p.CurrentStock)</span>
+                                            <span class="block text-xs @StockTone(p)">@StockWord(p)</span>
+                                        </span>
                                     </li>
                                 }
                             </ul>
                         }
                         else if (listOpen)
                         {
-                            <div class="absolute inset-x-0 top-full z-10 mt-1 rounded-control bg-surface px-3 py-3 text-sm text-ink-soft shadow-pop" role="status">
+                            <div class="absolute inset-x-0 top-full z-10 mt-1.5 rounded-card bg-surface px-3 py-3 text-sm text-ink-soft shadow-pop" role="status">
                                 @(products.Count == 0 ? "There are no active products yet." : $"No active product matches \u201C{productText.Trim()}\u201D.")
                             </div>
                         }
@@ -74,31 +83,43 @@
                 else
                 {
                     <span class="label" id="mv-product-label">Product</span>
-                    <div class="rounded-control border border-line-strong bg-surface p-3" role="group" aria-labelledby="mv-product-label">
+                    <div class="rounded-card bg-surface p-4 shadow-card" role="group" aria-labelledby="mv-product-label">
                         <div class="flex items-start gap-3">
                             <div class="min-w-0 flex-1">
-                                <p class="truncate text-sm font-medium">@selected.ProductName</p>
-                                <p class="sku">@selected.SKU</p>
+                                <p class="font-display text-base leading-snug font-semibold break-words">@selected.ProductName</p>
+                                <p class="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                    <span class="@Chip">@selected.SKU</span>
+                                    <span class="text-xs text-ink-soft">@selected.CategoryName</span>
+                                </p>
                             </div>
-                            <button type="button" class="btn btn-ghost btn-sm -my-1 -mr-1" @onclick="ChangeProduct">Change<span class="sr-only"> product</span></button>
+                            <button type="button" class="btn btn-ghost btn-sm -my-1 -mr-1.5" @onclick="ChangeProduct">Change<span class="sr-only"> product</span></button>
                         </div>
-                        <dl class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3 text-sm">
-                            <div><dt class="eyebrow">In stock</dt><dd class="font-mono font-medium tabular-nums">@Fmt.Number(selected.CurrentStock)</dd></div>
-                            <div><dt class="eyebrow">Reorder at</dt><dd class="font-mono font-medium tabular-nums">@Fmt.Number(selected.ReorderLevel)</dd></div>
-                            <div class="ml-auto"><StockStatusBadge Status="@selected.StockStatus" /></div>
-                        </dl>
+                        <div class="mt-4 flex items-end justify-between gap-3">
+                            <p class="text-sm text-ink-soft"><span class="font-mono text-2xl font-semibold tabular-nums text-ink">@Fmt.Number(selected.CurrentStock)</span> in stock</p>
+                            <StockStatusBadge Status="@selected.StockStatus" />
+                        </div>
+                        <StockGauge Class="mt-3" Value="@selected.CurrentStock" Reorder="@selected.ReorderLevel" Preview="@(PreviewValue?.After)" />
+                        <p class="mt-2 text-xs text-ink-soft tabular-nums">Reorder level <span class="font-medium text-ink">@Fmt.Number(selected.ReorderLevel)</span></p>
                     </div>
                 }
             </div>
 
             <div>
                 <label for="mv-qty" class="label">@(type == "ADJUSTMENT" ? "Counted stock" : "Quantity")</label>
-                <input @ref="qtyInput" id="mv-qty" type="text" inputmode="numeric" autocomplete="off" maxlength="9"
-                       class="input font-mono tabular-nums placeholder:font-sans @(QtyError is null ? null : "invalid")"
-                       placeholder="@(type == "ADJUSTMENT" ? "Number on the shelf" : "Number of units")"
-                       aria-invalid="@(QtyError is null ? null : "true")" aria-describedby="@(QtyError is null ? "mv-qty-hint" : "mv-qty-error")"
-                       data-autofocus="@(preselected ? "" : null)"
-                       value="@qtyText" @oninput="OnQty" />
+                <div class="flex items-stretch gap-2">
+                    <button type="button" class="btn btn-secondary size-12 min-w-12 shrink-0 px-0" aria-label="@(type == "ADJUSTMENT" ? "Count one less" : "One less")" disabled="@(!CanStepDown)" @onclick="() => Step(-1)">
+                        <Glyph Name="minus" Class="size-5" Stroke="2" />
+                    </button>
+                    <input @ref="qtyInput" id="mv-qty" type="text" inputmode="numeric" autocomplete="off" maxlength="9"
+                           class="input h-12 min-h-12 min-w-0 flex-1 text-center font-mono text-xl font-semibold tabular-nums placeholder:font-sans placeholder:text-sm placeholder:font-normal @(QtyError is null ? null : "invalid")"
+                           placeholder="@(type == "ADJUSTMENT" ? "Number on the shelf" : "Number of units")"
+                           aria-invalid="@(QtyError is null ? null : "true")" aria-describedby="@(QtyError is null ? "mv-qty-hint" : "mv-qty-error")"
+                           data-autofocus="@(preselected ? "" : null)"
+                           value="@qtyText" @oninput="OnQty" />
+                    <button type="button" class="btn btn-secondary size-12 min-w-12 shrink-0 px-0" aria-label="@(type == "ADJUSTMENT" ? "Count one more" : "One more")" disabled="@(!CanStepUp)" @onclick="() => Step(1)">
+                        <Icon Name="plus" Class="size-5" Stroke="2" />
+                    </button>
+                </div>
                 @if (QtyError is not null)
                 {
                     <p id="mv-qty-error" class="validation-message">@QtyError</p>
@@ -107,37 +128,50 @@
                 {
                     <p id="mv-qty-hint" class="hint">@(type == "ADJUSTMENT" ? "The total you counted, not the difference." : "Whole units, above zero.")</p>
                 }
-                <div aria-live="polite">
-                    @if (PreviewValue is { } pv)
+
+                <div role="status" class="sr-only">
+                    @if (PreviewValue is { } spoken)
                     {
-                        <div class="mt-3 rounded-control bg-sunken px-3 py-2.5 text-sm">
-                            <p class="flex flex-wrap items-baseline gap-x-2">
-                                <span class="text-ink-soft">Stock</span>
-                                <span class="font-mono font-medium tabular-nums">@Fmt.Number(pv.Before)</span>
-                                <span aria-hidden="true">&rarr;</span><span class="sr-only">to</span>
-                                <span class="font-mono font-semibold tabular-nums">@Fmt.Number(pv.After)</span>
-                                <span class="text-xs tabular-nums text-ink-soft">(@SignedText(pv.After - pv.Before))</span>
-                            </p>
-                            @if (pv.Warning is not null)
-                            {
-                                <p class="mt-1.5 flex items-start gap-1.5 font-medium @(pv.After == 0 ? "text-out-ink" : "text-low-ink")">
-                                    <Icon Name="alert-triangle" Class="mt-0.5 size-4" Stroke="2" />@pv.Warning
-                                </p>
-                            }
-                            else if (pv.Recovered)
-                            {
-                                <p class="mt-1.5 flex items-start gap-1.5 font-medium text-in-ink">
-                                    <Icon Name="circle-check" Class="mt-0.5 size-4" Stroke="2" />Back above the reorder level.
-                                </p>
-                            }
-                        </div>
+                        <span>Stock goes from @Fmt.Number(spoken.Before) to @Fmt.Number(spoken.After), @SignedText(spoken.After - spoken.Before). @spoken.Warning</span>
                     }
                 </div>
+                @if (PreviewValue is { } pv)
+                {
+                    <div class="preview-card mt-4 rounded-card p-4 @PreviewSurface" aria-hidden="true">
+                        <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                            <div>
+                                <p class="eyebrow">Before</p>
+                                <p class="mt-1 font-mono text-3xl font-medium tabular-nums text-ink-soft">@Fmt.Number(pv.Before)</p>
+                            </div>
+                            <Glyph Name="arrow-right" Class="size-5 text-ink-soft" Stroke="2" />
+                            <div class="text-right">
+                                <p class="eyebrow">After</p>
+                                <p class="mt-1 font-mono text-4xl font-semibold tabular-nums @PreviewInk"><span @ref="afterEl">@Fmt.Number(pv.After)</span></p>
+                            </div>
+                        </div>
+                        <p class="mt-3 flex items-center justify-between gap-3 border-t border-ink/10 pt-3 text-sm">
+                            <span class="text-ink-soft">@(type == "ADJUSTMENT" ? "Count correction" : type == "IN" ? "Added to stock" : "Taken from stock")</span>
+                            <span class="font-mono font-semibold tabular-nums @PreviewInk">@SignedText(pv.After - pv.Before) @Units(Math.Abs(pv.After - pv.Before))</span>
+                        </p>
+                        @if (pv.Warning is not null)
+                        {
+                            <p class="mt-3 flex items-start gap-2 rounded-control bg-surface px-3 py-2.5 text-sm font-medium @(pv.After == 0 ? "text-out-ink" : "text-low-ink")">
+                                <Icon Name="alert-triangle" Class="mt-0.5 size-4" Stroke="2" />@pv.Warning
+                            </p>
+                        }
+                        else if (pv.Recovered)
+                        {
+                            <p class="mt-3 flex items-start gap-2 rounded-control bg-surface px-3 py-2.5 text-sm font-medium text-in-ink">
+                                <Icon Name="circle-check" Class="mt-0.5 size-4" Stroke="2" />Back above the reorder level.
+                            </p>
+                        }
+                    </div>
+                }
             </div>
 
             <div>
                 <label for="mv-location" class="label">Location</label>
-                <select @ref="locationSelect" id="mv-location" class="input @(LocationError is null ? null : "invalid")" value="@locationId" @onchange="OnLocation"
+                <select @ref="locationSelect" id="mv-location" class="input min-h-11 @(LocationError is null ? null : "invalid")" value="@locationId" @onchange="OnLocation"
                         aria-invalid="@(LocationError is null ? null : "true")" aria-describedby="@(LocationError is null ? null : "mv-location-error")">
                     <option value="0">Choose a location</option>
                     @foreach (var l in locations)
@@ -154,10 +188,13 @@
             <div>
                 <label for="mv-notes" class="label">Notes <span class="font-normal text-ink-soft">(optional)</span></label>
                 <textarea id="mv-notes" class="input" rows="2" maxlength="500" placeholder="Why did the stock change?" @bind="notes" @bind:event="oninput"></textarea>
-                <div class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Quick reasons">
+                <div class="mt-2.5 flex flex-wrap gap-2" role="group" aria-label="Quick reasons">
                     @foreach (var reason in Reasons[type])
                     {
-                        <button type="button" class="btn btn-secondary btn-sm" @key="reason" @onclick="() => PickReason(reason)">@reason</button>
+                        var on = notes.Trim().StartsWith(reason, StringComparison.OrdinalIgnoreCase);
+                        <button type="button" class="@ReasonChip(on)" aria-pressed="@(on ? "true" : "false")" @key="reason" @onclick="() => PickReason(reason)">
+                            @if (on) { <Glyph Name="check" Class="size-3.5" Stroke="2.5" /> }@reason
+                        </button>
                     }
                 </div>
             </div>
@@ -169,7 +206,7 @@
         }
         <div class="sheet-footer">
             <button type="button" class="btn btn-secondary" @onclick="CancelAsync">Cancel</button>
-            <button type="submit" class="btn btn-primary" disabled="@saving">@(saving ? "Saving\u2026" : SubmitLabel)</button>
+            <button type="submit" class="btn btn-primary min-h-11 sm:min-w-44 @SubmitTone" disabled="@saving">@(saving ? "Saving\u2026" : SubmitLabel)</button>
         </div>
     </EditForm>
 </Sheet>
@@ -198,7 +235,7 @@
 
     private readonly object formModel = new();
     private Sheet? sheet;
-    private ElementReference productInput, qtyInput, locationSelect;
+    private ElementReference productInput, qtyInput, locationSelect, afterEl;
 
     private bool open;
     private bool saving;
@@ -221,6 +258,7 @@
     private IJSObjectReference? module;
     private DotNetObjectReference<StockMovementSheet>? self;
     private bool jsReady;
+    private int? shownAfter; // the "after" number last drawn, so the next change counts from it
     private bool scrollPending;
     private string? focusTarget;
 
@@ -265,6 +303,7 @@
         listOpen = false;
         activeIndex = -1;
         qtyText = "";
+        shownAfter = null;
         notes = "";
         submitted = false;
         saving = false;
@@ -283,12 +322,25 @@
 
     private string TypeHelp => Array.Find(Types, t => t.Code == type)!.Help;
 
+    private const string Chip = "inline-flex shrink-0 items-center rounded-md bg-sunken px-1.5 py-0.5 font-mono text-xs text-ink-soft";
+
     private static string TypeTone(string code) => code switch
     {
-        "IN" => "has-checked:text-in-ink",
-        "OUT" => "has-checked:text-out-ink",
-        _ => "has-checked:text-adj-ink",
+        "IN" => "has-checked:bg-in-bg has-checked:text-in-ink has-checked:shadow-[0_0_0_2px_var(--color-brand-500)]",
+        "OUT" => "has-checked:bg-out-bg has-checked:text-out-ink has-checked:shadow-[0_0_0_2px_var(--color-out-dot)]",
+        _ => "has-checked:bg-adj-bg has-checked:text-adj-ink has-checked:shadow-[0_0_0_2px_var(--color-adj-ink)]",
     };
+
+    private string PreviewSurface => type switch { "IN" => "bg-in-bg", "OUT" => "bg-out-bg", _ => "bg-adj-bg" };
+
+    private string PreviewInk => type switch { "IN" => "text-in-ink", "OUT" => "text-out-ink", _ => "text-adj-ink" };
+
+    // Stock out and adjustment get their own accent so the button echoes the type chosen above.
+    private string SubmitTone => type switch { "OUT" => "bg-out-ink hover:bg-out-ink/90", "ADJUSTMENT" => "bg-adj-ink hover:bg-adj-ink/90", _ => "" };
+
+    private static string ReasonChip(bool on) =>
+        "inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-[background-color,color,box-shadow,scale] duration-150 ease-out active:scale-[0.96] lg:min-h-8 " +
+        (on ? "bg-brand-50 text-brand-800 shadow-[0_0_0_1px_var(--color-brand-300)]" : "bg-sunken text-ink-soft hover:bg-line hover:text-ink");
 
     private IReadOnlyList<InventoryItem> Matches
     {
@@ -315,7 +367,7 @@
         }
     }
 
-    private static string StockText(InventoryItem p) => p.StockStatus == "OUT" ? "Out of stock" : $"{Fmt.Number(p.CurrentStock)} in stock";
+    private static string StockWord(InventoryItem p) => p.StockStatus switch { "OUT" => "out of stock", "LOW" => "low", _ => "in stock" };
 
     private static string StockTone(InventoryItem p) => p.StockStatus switch { "OUT" => "font-medium text-out-ink", "LOW" => "font-medium text-low-ink", _ => "text-ink-soft" };
 
@@ -393,6 +445,31 @@
     private void OnQty(ChangeEventArgs e)
     {
         qtyText = e.Value?.ToString() ?? "";
+        formError = null;
+    }
+
+    // ---- Quantity stepper ----
+
+    private int StepMin => type == "ADJUSTMENT" ? 0 : 1;
+
+    private int StepMax => type switch
+    {
+        "IN" => selected is null ? MaxStock : Math.Max(0, MaxStock - selected.CurrentStock),
+        "OUT" => selected?.CurrentStock ?? MaxStock,
+        _ => MaxStock,
+    };
+
+    // An empty box steps from the current stock when counting, and from zero otherwise.
+    private int StepBase => TryParseCount(qtyText.Trim(), out var n) ? n : type == "ADJUSTMENT" ? selected?.CurrentStock ?? 0 : 0;
+
+    private bool CanStepDown => (qtyText.Trim().Length > 0 || type == "ADJUSTMENT") && StepBase > StepMin;
+
+    private bool CanStepUp => StepBase < StepMax;
+
+    private void Step(int delta)
+    {
+        if (delta < 0 ? !CanStepDown : !CanStepUp) return;
+        qtyText = Math.Clamp(StepBase + delta, StepMin, StepMax).ToString(CultureInfo.InvariantCulture);
         formError = null;
     }
 
@@ -580,6 +657,17 @@
         {
             jsReady = false;
             await ModuleCallAsync("dispose");
+        }
+
+        if (open && jsReady)
+        {
+            if (PreviewValue is not { } pv) shownAfter = null;
+            else if (pv.After != shownAfter)
+            {
+                var from = shownAfter ?? pv.Before;
+                shownAfter = pv.After;
+                await ModuleCallAsync("countTo", afterEl, from, pv.After);
+            }
         }
 
         if (scrollPending)

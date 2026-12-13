@@ -1,11 +1,24 @@
-﻿@page "/alerts"
+@page "/alerts"
 @attribute [Authorize]
-@implements IDisposable
+@implements IAsyncDisposable
+@using System.Text
 @inject StockRepository Stock
+@inject ProductRepository Products
 @inject StockMovementLauncher Launcher
 @inject ToastService Toasts
+@inject IJSRuntime Js
+@using InventoryTracker.Components.StockUi
 
-<PageHeader Title="Low stock" Description="@Summary" />
+<PageHeader Title="Low stock" Description="@Summary">
+    <Actions>
+        @if (Items is { Count: > 0 })
+        {
+            <button type="button" class="btn btn-secondary" @onclick="() => CopyAsync(AllKey, BuildAll(), CopyAllMessage)">
+                <Glyph Name="@(copiedKey == AllKey ? "check" : "clipboard-list")" Class="size-4" Stroke="2" />@(copiedKey == AllKey ? "Copied" : "Copy all lists")
+            </button>
+        }
+    </Actions>
+</PageHeader>
 
 @if (loadError is not null)
 {
@@ -17,119 +30,149 @@
 }
 else if (Items is null)
 {
-    <div class="card space-y-4 p-5" aria-busy="true" aria-label="Loading low stock">
-        @for (var i = 0; i < 4; i++)
+    <div class="space-y-5" aria-busy="true" aria-label="Loading low stock">
+        @for (var i = 0; i < 2; i++)
         {
-            <div class="flex items-center gap-4"><Skeleton Class="h-5 flex-1" /><Skeleton Class="h-5 w-28" /><Skeleton Class="h-8 w-20" /></div>
+            <div class="card">
+                <div class="flex items-center gap-3 border-b border-line p-5"><Skeleton Class="size-10 rounded-full" /><div class="flex-1 space-y-2"><Skeleton Class="h-5 w-48" /><Skeleton Class="h-4 w-32" /></div></div>
+                @for (var r = 0; r < 3; r++)
+                {
+                    <div class="flex items-center gap-4 border-b border-line px-5 py-4 last:border-b-0"><Skeleton Class="h-5 flex-1" /><Skeleton Class="h-2 w-40" /><Skeleton Class="h-9 w-24" /></div>
+                }
+            </div>
         }
     </div>
 }
 else if (Items.Count == 0)
 {
     <div class="card">
-        <EmptyState Title="Everything is above its reorder level" Description="Nothing needs restocking right now. Products show up here when their stock falls to the reorder level." IconName="circle-check">
-            <a href="/products" class="btn btn-secondary">View products</a>
-        </EmptyState>
+        <div class="flex flex-col items-center px-6 py-16 text-center sm:py-20">
+            <span class="calm relative grid size-16 place-items-center rounded-full bg-brand-50 text-brand-600">
+                <span class="ring absolute inset-0 rounded-full bg-brand-200" aria-hidden="true"></span>
+                <svg class="relative size-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path class="tick" pathLength="1" d="M20 6 9 17l-5-5" />
+                </svg>
+            </span>
+            <h2 class="mt-5 font-display text-xl font-semibold tracking-tight">Everything is above its reorder level</h2>
+            <p class="mt-1.5 max-w-sm text-sm text-ink-soft">Nothing needs restocking right now. A product shows up here the moment its stock falls to the reorder level.</p>
+            <div class="mt-6 flex flex-wrap justify-center gap-2">
+                <a href="/products" class="btn btn-secondary">View products</a>
+                <a href="/transactions" class="btn btn-ghost">See recent movements</a>
+            </div>
+        </div>
     </div>
 }
 else
 {
-    <div class="space-y-8">
-        @foreach (var group in Groups)
+    <div class="space-y-5">
+        @foreach (var g in Groups)
         {
-            <section aria-labelledby="@group.Id" @key="group.Id">
-                <div class="mb-3 flex items-center gap-2">
-                    <h2 id="@group.Id" class="font-display text-lg font-semibold tracking-tight">@group.Title</h2>
-                    <Badge Tone="@group.Tone"><span class="tabular-nums">@Fmt.Number(group.Rows.Count)</span></Badge>
-                </div>
-                <div class="card overflow-hidden">
-                    <table class="ledger hidden md:table [&_td]:px-3 [&_th]:px-3 xl:[&_td]:px-4 xl:[&_th]:px-4">
-                        <caption class="sr-only">@group.Title</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Product</th>
-                                <th scope="col">Stock</th>
-                                <th scope="col">Supplier</th>
-                                <th scope="col"><span class="sr-only">Action</span></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var a in group.Rows)
-                            {
-                                <tr @key="a.ProductId" class="align-top">
-                                    <td class="w-full max-w-0">
-                                        <span class="block truncate font-medium" title="@a.ProductName">@a.ProductName</span>
-                                        <span class="block truncate text-xs text-ink-soft" title="@($"{a.SKU} · {a.CategoryName}")"><span class="sku">@a.SKU</span> &middot; @a.CategoryName</span>
-                                    </td>
-                                    <td class="w-44 min-w-36">
-                                        <span class="block text-sm tabular-nums"><span class="font-semibold @CountTone(a)">@Fmt.Number(a.CurrentStock)</span> <span class="text-ink-soft">of @Fmt.Number(a.ReorderLevel)</span></span>
-                                        <progress class="@MeterClass(a) mt-1.5" value="@a.CurrentStock" max="@Math.Max(1, a.ReorderLevel)" aria-label="@MeterLabel(a)"></progress>
-                                        <span class="mt-1 block text-xs text-ink-soft">Short by @Fmt.Number(a.ShortBy)</span>
-                                    </td>
-                                    <td class="max-w-56 min-w-40 xl:max-w-80">
-                                        @SupplierBlock(a)
-                                    </td>
-                                    <td class="text-right whitespace-nowrap">
-                                        <button type="button" class="btn btn-secondary btn-sm" @onclick="@(() => Launcher.Open(a.ProductId, "IN"))">
-                                            <Icon Name="arrow-down-to-line" Class="size-4" Stroke="2" />Stock in<span class="sr-only"> for @a.ProductName</span>
-                                        </button>
-                                    </td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-
-                    <ul class="divide-y divide-line md:hidden">
-                        @foreach (var a in group.Rows)
+            <section class="card" aria-labelledby="@g.HeadingId" @key="g.Key">
+                <header class="flex flex-col gap-3 border-b border-line p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
+                    <div class="flex min-w-0 items-start gap-3">
+                        @if (g.HasSupplier)
                         {
-                            <li class="px-4 py-4" @key="a.ProductId">
-                                <div class="flex items-start justify-between gap-3">
-                                    <div class="min-w-0">
-                                        <p class="font-medium break-words">@a.ProductName</p>
-                                        <p class="text-xs text-ink-soft"><span class="sku">@a.SKU</span> <span class="inline-block max-w-full align-top"><span aria-hidden="true">&middot; </span>@a.CategoryName</span></p>
-                                    </div>
-                                    <StockStatusBadge Status="@a.StockStatus" />
-                                </div>
-                                <div class="mt-3">
-                                    <div class="flex items-baseline justify-between gap-3 text-sm tabular-nums">
-                                        <span><span class="font-semibold @CountTone(a)">@Fmt.Number(a.CurrentStock)</span> <span class="text-ink-soft">of @Fmt.Number(a.ReorderLevel)</span></span>
-                                        <span class="text-xs text-ink-soft">Short by @Fmt.Number(a.ShortBy)</span>
-                                    </div>
-                                    <progress class="@MeterClass(a) mt-1.5" value="@a.CurrentStock" max="@Math.Max(1, a.ReorderLevel)" aria-label="@MeterLabel(a)"></progress>
-                                </div>
-                                <div class="mt-3 border-t border-line pt-3">
-                                    @SupplierBlock(a)
-                                </div>
-                                <button type="button" class="btn btn-secondary mt-3 w-full" @onclick="@(() => Launcher.Open(a.ProductId, "IN"))">
-                                    <Icon Name="arrow-down-to-line" Class="size-4" Stroke="2" />Stock in<span class="sr-only"> for @a.ProductName</span>
-                                </button>
-                            </li>
+                            <Avatar Name="@g.Name" Class="size-10 text-sm" />
                         }
-                    </ul>
-                </div>
+                        else
+                        {
+                            <span class="grid size-10 shrink-0 place-items-center rounded-full bg-sunken text-ink-soft"><Icon Name="package" Class="size-5" /></span>
+                        }
+                        <div class="min-w-0">
+                            <h2 id="@g.HeadingId" class="font-display text-lg font-semibold tracking-tight break-words">@g.Name</h2>
+                            @if (!string.IsNullOrWhiteSpace(g.Contact))
+                            {
+                                <p class="text-sm text-ink-soft">@g.Contact</p>
+                            }
+                            @if (g.HasSupplier)
+                            {
+                                <ContactLinks Phone="@g.Phone" Email="@g.Email" Class="mt-0.5" />
+                            }
+                            else
+                            {
+                                <p class="text-sm text-ink-soft">Set a supplier on these products to see who to call.</p>
+                            }
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:shrink-0 sm:flex-col sm:items-end">
+                        <p class="text-sm text-ink-soft tabular-nums">
+                            @Fmt.Number(g.Rows.Count) @(g.Rows.Count == 1 ? "item" : "items") &middot; @Fmt.Number(g.Units) @(g.Units == 1 ? "unit" : "units") short@(g.Cost is { } c ? " \u00B7 " + Fmt.PesoWhole(c) : "")
+                        </p>
+                        <button type="button" class="btn btn-secondary btn-sm" @onclick="() => CopyAsync(g.Key, BuildList(g), CopyOneMessage(g))">
+                            <Glyph Name="@(copiedKey == g.Key ? "check" : "copy")" Class="size-4" Stroke="2" />@(copiedKey == g.Key ? "Copied" : "Copy list")<span class="sr-only"> for @g.Name</span>
+                        </button>
+                    </div>
+                </header>
+
+                <ul class="divide-y divide-line">
+                    @foreach (var a in g.Rows)
+                    {
+                        <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3.5 sm:px-5 md:grid-cols-[minmax(0,1fr)_15rem_auto]" @key="a.ProductId">
+                            <div class="min-w-0">
+                                <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    <span class="font-medium break-words">@a.ProductName</span>
+                                    @if (a.StockStatus == "OUT") { <StockStatusBadge Status="OUT" /> }
+                                </p>
+                                <p class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
+                                    <span class="@Chip">@a.SKU</span><span>@a.CategoryName</span>
+                                </p>
+                            </div>
+                            <button type="button" class="btn btn-secondary btn-sm col-start-2 row-start-1 md:col-start-3" @onclick="@(() => Launcher.Open(a.ProductId, "IN"))">
+                                <Icon Name="arrow-down-to-line" Class="size-4" Stroke="2" />Stock in<span class="sr-only"> for @a.ProductName</span>
+                            </button>
+                            <div class="col-span-2 md:col-span-1 md:col-start-2 md:row-start-1">
+                                <div class="mb-1.5 flex items-baseline justify-between gap-3 text-sm tabular-nums">
+                                    <span><span class="font-semibold @CountTone(a)">@Fmt.Number(a.CurrentStock)</span> <span class="text-ink-soft">of @Fmt.Number(a.ReorderLevel)</span></span>
+                                    <span class="text-xs text-ink-soft">Short by @Fmt.Number(a.ShortBy)</span>
+                                </div>
+                                <StockGauge Value="@a.CurrentStock" Reorder="@a.ReorderLevel" />
+                            </div>
+                        </li>
+                    }
+                </ul>
             </section>
         }
     </div>
 }
 
 @code {
-    private sealed record Group(string Id, string Title, string Tone, List<LowStockAlert> Rows);
+    private const string Chip = "inline-flex shrink-0 items-center rounded-md bg-sunken px-1.5 py-0.5 font-mono text-xs text-ink-soft";
+    private const string AllKey = "all";
+
+    /// <summary>The low items of one supplier, which is what you phone or email in one go.</summary>
+    private sealed record SupplierGroup(string Key, string Name, bool HasSupplier, string? Contact, string? Phone, string? Email, List<LowStockAlert> Rows, decimal? Cost)
+    {
+        public string HeadingId => "alerts-" + Key;
+        public int Units => Rows.Sum(a => a.ShortBy);
+    }
 
     // Carried from the server-rendered page to the live page so the list is not loaded twice.
     [PersistentState] public List<LowStockAlert>? Items { get; set; }
+    [PersistentState] public Dictionary<int, decimal>? Prices { get; set; }
 
     private string? loadError;
+    private string? copiedKey;
+    private IJSObjectReference? module;
 
-    private IEnumerable<Group> Groups
-    {
-        get
-        {
-            var empty = Items!.Where(a => a.StockStatus == "OUT").ToList();
-            var low = Items!.Where(a => a.StockStatus != "OUT").ToList();
-            if (empty.Count > 0) yield return new Group("alerts-out", "Out of stock", "out", empty);
-            if (low.Count > 0) yield return new Group("alerts-low", "Running low", "low", low);
-        }
-    }
+    // Suppliers with an empty shelf come first, then the biggest shortfall. Products with no supplier go last.
+    private IEnumerable<SupplierGroup> Groups =>
+        Items!.GroupBy(a => a.SupplierId ?? 0)
+            .Select(g =>
+            {
+                var first = g.First();
+                var has = g.Key != 0;
+                var priced = g.Where(a => Prices?.ContainsKey(a.ProductId) == true).ToList();
+                return new SupplierGroup(has ? "s" + g.Key : "none", has ? first.SupplierName ?? "Supplier" : "No supplier set", has,
+                    first.SupplierContact, first.SupplierPhone, first.SupplierEmail, [.. g],
+                    priced.Count > 0 ? priced.Sum(a => Prices![a.ProductId] * a.ShortBy) : null);
+            })
+            .OrderBy(g => g.HasSupplier ? 0 : 1)
+            .ThenByDescending(g => g.Rows.Any(a => a.StockStatus == "OUT"))
+            .ThenByDescending(g => g.Units);
+
+    private decimal? Cost => Items is { Count: > 0 } && Prices is { Count: > 0 } && Items.Any(a => Prices.ContainsKey(a.ProductId))
+        ? Items.Where(a => Prices.ContainsKey(a.ProductId)).Sum(a => Prices[a.ProductId] * a.ShortBy)
+        : null;
 
     private string Summary
     {
@@ -137,9 +180,10 @@ else
         {
             if (Items is null) return "Products at or below their reorder level.";
             if (Items.Count == 0) return "Nothing needs reordering.";
-            var empty = Items.Count(a => a.StockStatus == "OUT");
-            var text = $"{Fmt.Number(Items.Count)} {(Items.Count == 1 ? "item needs" : "items need")} reordering";
-            return empty > 0 ? $"{text}, {Fmt.Number(empty)} out of stock." : text + ".";
+            var text = $"{Fmt.Number(Items.Count)} {(Items.Count == 1 ? "item needs" : "items need")} reorder";
+            return Cost is { } cost
+                ? $"{text} \u00B7 {Fmt.PesoWhole(cost)} to restock to reorder level"
+                : $"{text} \u00B7 {Fmt.Number(Items.Sum(a => a.ShortBy))} units short of reorder level";
         }
     }
 
@@ -149,10 +193,24 @@ else
         try
         {
             Items ??= [.. await Stock.GetLowStockAsync()];
+            if (Items.Count > 0) Prices ??= await LoadPricesAsync();
         }
         catch (AppException ex)
         {
             loadError = ex.Message;
+        }
+    }
+
+    // The alert view has no price, so read it from the product list. If that fails the page shows units short instead of pesos.
+    private async Task<Dictionary<int, decimal>> LoadPricesAsync()
+    {
+        try
+        {
+            return (await Products.ListAsync(new ProductFilter(IsActive: true))).ToDictionary(p => p.ProductId, p => p.UnitPrice);
+        }
+        catch (AppException)
+        {
+            return [];
         }
     }
 
@@ -162,6 +220,7 @@ else
         try
         {
             Items = [.. await Stock.GetLowStockAsync()];
+            if (Items.Count > 0) Prices ??= await LoadPricesAsync();
         }
         catch (AppException ex)
         {
@@ -178,6 +237,7 @@ else
                 try
                 {
                     Items = [.. await Stock.GetLowStockAsync()];
+                    if (Items.Count > 0) Prices ??= await LoadPricesAsync();
                     loadError = null;
                 }
                 catch (AppException ex)
@@ -193,33 +253,72 @@ else
         }
     }
 
-    // ---- Supplier contact: name, contact person, then call and email links ----
+    // ---- Copy a reorder list to the clipboard ----
 
-    private readonly RenderFragment<LowStockAlert> SupplierBlock = a =>
-        @<text>
-            @if (string.IsNullOrWhiteSpace(a.SupplierName))
+    private static string CopyOneMessage(SupplierGroup g) => $"Reorder list for {g.Name} copied.";
+
+    private const string CopyAllMessage = "Reorder lists copied.";
+
+    private static void AppendList(StringBuilder sb, SupplierGroup g)
+    {
+        sb.Append("Reorder list for ").Append(g.Name).Append(" (").Append(DateTime.Now.ToString("d MMM yyyy", Fmt.Ph)).AppendLine(")");
+        foreach (var a in g.Rows)
+        {
+            sb.Append("- ").Append(a.ProductName).Append(" (").Append(a.SKU).Append("): order ").Append(Fmt.Number(a.ShortBy))
+              .Append(", stock ").Append(Fmt.Number(a.CurrentStock)).Append(" of ").Append(Fmt.Number(a.ReorderLevel)).AppendLine();
+        }
+    }
+
+    private static string BuildList(SupplierGroup g)
+    {
+        var sb = new StringBuilder();
+        AppendList(sb, g);
+        return sb.ToString().TrimEnd();
+    }
+
+    private string BuildAll()
+    {
+        var sb = new StringBuilder();
+        foreach (var g in Groups)
+        {
+            if (sb.Length > 0) sb.AppendLine();
+            AppendList(sb, g);
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    private async Task CopyAsync(string key, string text, string message)
+    {
+        try
+        {
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/Pages/LowStock.razor.js"]);
+            if (!await module.InvokeAsync<bool>("copyText", text))
             {
-                <p class="text-sm text-ink-soft">No supplier set</p>
+                Toasts.Error("The list could not be copied. Select it by hand instead.");
+                return;
             }
-            else
-            {
-                <p class="truncate text-sm font-medium" title="@a.SupplierName">@a.SupplierName</p>
-                @if (!string.IsNullOrWhiteSpace(a.SupplierContact))
-                {
-                    <p class="truncate text-xs text-ink-soft" title="@a.SupplierContact">@a.SupplierContact</p>
-                }
-                <ContactLinks Phone="@a.SupplierPhone" Email="@a.SupplierEmail" Class="mt-1" />
-            }
-        </text>;
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        {
+            Toasts.Error("The list could not be copied. Select it by hand instead.");
+            return;
+        }
+
+        copiedKey = key;
+        Toasts.Success(message);
+        await Task.Delay(1800);
+        if (copiedKey == key) copiedKey = null;
+    }
 
     private static string CountTone(LowStockAlert a) => a.StockStatus == "OUT" ? "text-out-ink" : "text-low-ink";
 
-    private static string MeterLabel(LowStockAlert a) => $"{a.ProductName}: {a.CurrentStock} in stock, reorder level {a.ReorderLevel}";
-
-    // The shared .bar style is brand green. Amber and brick come from the status colours.
-    private static string MeterClass(LowStockAlert a) => a.StockStatus == "OUT"
-        ? "bar [&::-webkit-progress-value]:bg-out-dot [&::-moz-progress-bar]:bg-out-dot"
-        : "bar [&::-webkit-progress-value]:bg-low-dot [&::-moz-progress-bar]:bg-low-dot";
-
-    public void Dispose() => Launcher.Recorded -= OnRecorded;
+    public async ValueTask DisposeAsync()
+    {
+        Launcher.Recorded -= OnRecorded;
+        if (module is not null)
+        {
+            try { await module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+    }
 }

@@ -1,0 +1,44 @@
+<span class="inline-grid shrink-0 select-none place-items-center font-display font-semibold tracking-tight @SizeClass @(Muted ? CatalogPalette.MutedTile : CatalogPalette.Tile(Seed)) @Class" aria-hidden="true">
+    @if (ChildContent is not null)
+    {
+        @ChildContent
+    }
+    else
+    {
+        @Initials
+    }
+</span>
+
+@code {
+    /// <summary>Source of the initials, for example a product or supplier name.</summary>
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>Picks the colour. Use the row id (or the category id) so a row keeps its colour.</summary>
+    [Parameter] public int Seed { get; set; }
+
+    /// <summary>"sm" (32px) or "md" (40px).</summary>
+    [Parameter] public string Size { get; set; } = "md";
+
+    /// <summary>Grey tile, for archived rows.</summary>
+    [Parameter] public bool Muted { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Replaces the initials, for example an icon.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string SizeClass => Size == "sm" ? "size-8 rounded-md text-xs" : "size-10 rounded-lg text-sm";
+
+    private string Initials
+    {
+        get
+        {
+            var words = (Text ?? "").Split([' ', '-', '/', '&'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(w => w.FirstOrDefault(char.IsLetterOrDigit))
+                .Where(c => c != default)
+                .Take(2)
+                .ToArray();
+            return words.Length == 0 ? "?" : new string(words).ToUpperInvariant();
+        }
+    }
+}

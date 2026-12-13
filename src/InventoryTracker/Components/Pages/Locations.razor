@@ -1,6 +1,7 @@
 @page "/locations"
 @attribute [Authorize]
 @using System.ComponentModel.DataAnnotations
+@using InventoryTracker.Components.Catalog
 @inject CatalogRepository Catalog
 @inject ToastService Toasts
 
@@ -22,63 +23,86 @@
 }
 else if (Items is null)
 {
-    <div aria-busy="true">
-        <Skeleton Class="mb-4 h-10 w-full sm:max-w-sm" />
-        <div class="card space-y-4 p-5">
-            <Skeleton Class="h-5 w-48" /><Skeleton Class="h-5 w-64" /><Skeleton Class="h-5 w-56" /><Skeleton Class="h-5 w-40" />
+    <div class="card overflow-hidden" aria-busy="true">
+        <div class="border-b border-line p-3 sm:p-4"><Skeleton Class="h-10 w-full sm:max-w-sm" /></div>
+        <div class="space-y-5 p-5">
+            <Skeleton Class="h-10 w-64" /><Skeleton Class="h-10 w-72" /><Skeleton Class="h-10 w-56" /><Skeleton Class="h-10 w-60" />
         </div>
     </div>
 }
 else if (Items.Count == 0)
 {
     <div class="card">
-        <EmptyState Title="No locations yet" Description="Add a place such as Main Warehouse or Front Store. You pick one for every stock movement." IconName="map-pin">
-            <button type="button" class="btn btn-primary" @onclick="OpenAdd">Add location</button>
-        </EmptyState>
+        <CatalogEmpty Kind="locations" Title="No locations yet" Description="Add a place such as Main Warehouse or Front Store. You pick one for every stock movement.">
+            <button type="button" class="btn btn-primary" @onclick="OpenAdd">
+                <Icon Name="plus" Class="size-4" Stroke="2" />Add location
+            </button>
+        </CatalogEmpty>
     </div>
 }
 else
 {
-    <div class="mb-4 sm:max-w-sm">
-        <SearchInput @bind-Value="search" Placeholder="Search locations" Label="Search locations" DebounceMs="150" />
-    </div>
-
-    @if (Shown.Count == 0)
-    {
-        <div class="card">
-            <EmptyState Title="No locations match" Description="Try a different search." IconName="search">
-                <button type="button" class="btn btn-secondary" @onclick="() => search = null">Clear search</button>
-            </EmptyState>
+    <div class="card overflow-hidden motion-safe:animate-[fade-in_220ms_var(--ease-out-quart)_both]">
+        <div class="flex flex-col gap-3 border-b border-line p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+            <div class="min-w-0 sm:w-80">
+                <SearchInput @bind-Value="search" Placeholder="Search locations" Label="Search locations" DebounceMs="150" />
+            </div>
+            <p class="text-sm text-ink-soft tabular-nums" aria-live="polite">@Summary</p>
         </div>
-    }
-    else
-    {
-        <div class="card overflow-hidden">
+        @if (Chips.Count > 0)
+        {
+            <div class="border-b border-line px-3 py-2.5 sm:px-4"><FilterChips Chips="Chips" OnRemove="@(_ => ClearSearch())" OnClearAll="ClearSearch" /></div>
+        }
+
+        @if (Shown.Count == 0)
+        {
+            <CatalogEmpty Kind="search" Title="No locations match" Description="Nothing fits that search. Try a name or a section.">
+                <button type="button" class="btn btn-secondary" @onclick="ClearSearch">Clear search</button>
+            </CatalogEmpty>
+        }
+        else
+        {
             <table class="ledger hidden md:table">
                 <caption class="sr-only">Locations</caption>
                 <thead>
                     <tr>
-                        <th scope="col">Name</th>
+                        <th scope="col">Location</th>
                         <th scope="col">Section</th>
-                        <th scope="col" class="num">Movements</th>
-                        <th scope="col"><span class="sr-only">Actions</span></th>
+                        <th scope="col" class="num w-px">Movements</th>
+                        <th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var l in Shown)
                     {
-                        <tr @key="l.LocationId">
-                            <td class="font-medium break-words">@l.Name</td>
-                            <td class="max-w-md break-words text-ink-soft">@(string.IsNullOrWhiteSpace(l.Section) ? "—" : l.Section)</td>
-                            <td class="num">@Fmt.Number(l.TransactionCount)</td>
-                            <td>
-                                <div class="flex justify-end gap-1">
+                        <tr @key="l.LocationId" class="group">
+                            <td class="min-w-48">
+                                <div class="flex items-center gap-3">
+                                    <AvatarTile Seed="l.LocationId"><Icon Name="map-pin" Class="size-5" /></AvatarTile>
+                                    <span class="font-medium break-words">@l.Name</span>
+                                </div>
+                            </td>
+                            <td class="max-w-md">
+                                @if (string.IsNullOrWhiteSpace(l.Section))
+                                {
+                                    <span class="text-ink-soft">—</span>
+                                }
+                                else
+                                {
+                                    <span class="inline-block max-w-full rounded-md bg-sunken px-2 py-0.5 text-sm font-medium break-words text-ink-soft shadow-[inset_0_0_0_1px_oklch(0.24_0.02_160/0.06)]">@l.Section</span>
+                                }
+                            </td>
+                            <td class="num w-px"><CountPill Count="l.TransactionCount" Unit="movements" /></td>
+                            <td class="w-px">
+                                <div class="flex justify-end gap-0.5 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0">
                                     <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Edit" aria-label="@($"Edit {l.Name}")" @onclick="() => OpenEdit(l)">
                                         <Icon Name="pencil" Class="size-4" />
                                     </button>
-                                    <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(l.TransactionCount > 0)" title="@DeleteTitle(l)" aria-label="@($"Delete {l.Name}")" @onclick="() => AskDelete(l)">
-                                        <Icon Name="trash" Class="size-4" />
-                                    </button>
+                                    <span class="inline-flex" title="@DeleteTitle(l)">
+                                        <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(l.TransactionCount > 0)" aria-label="@($"Delete {l.Name}")" @onclick="() => AskDelete(l)">
+                                            <Icon Name="trash" Class="size-4" />
+                                        </button>
+                                    </span>
                                 </div>
                             </td>
                         </tr>
@@ -89,31 +113,35 @@ else
             <ul class="divide-y divide-line md:hidden">
                 @foreach (var l in Shown)
                 {
-                    <li class="flex items-start justify-between gap-2 py-3 pr-2 pl-4" @key="l.LocationId">
-                        <div class="min-w-0 py-1">
+                    <li class="flex items-start gap-3 py-3 pr-2 pl-4" @key="l.LocationId">
+                        <AvatarTile Seed="l.LocationId" Class="mt-1"><Icon Name="map-pin" Class="size-5" /></AvatarTile>
+                        <div class="min-w-0 flex-1 py-1">
                             <p class="font-medium break-words">@l.Name</p>
-                            @if (!string.IsNullOrWhiteSpace(l.Section))
-                            {
-                                <p class="mt-0.5 text-sm text-ink-soft break-words">@l.Section</p>
-                            }
-                            <p class="mt-1 text-xs text-ink-soft tabular-nums">@Fmt.Number(l.TransactionCount) @(l.TransactionCount == 1 ? "movement" : "movements")</p>
+                            <div class="mt-1.5 flex flex-wrap items-center gap-2">
+                                @if (!string.IsNullOrWhiteSpace(l.Section))
+                                {
+                                    <span class="inline-block max-w-full rounded-md bg-sunken px-2 py-0.5 text-xs font-medium break-words text-ink-soft shadow-[inset_0_0_0_1px_oklch(0.24_0.02_160/0.06)]">@l.Section</span>
+                                }
+                                <CountPill Count="l.TransactionCount" Unit="movements" ShowUnit="true" />
+                            </div>
                         </div>
                         <div class="flex shrink-0 items-center">
                             <button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="@($"Edit {l.Name}")" @onclick="() => OpenEdit(l)">
                                 <Icon Name="pencil" Class="size-4" />
                             </button>
-                            <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(l.TransactionCount > 0)" title="@DeleteTitle(l)" aria-label="@($"Delete {l.Name}")" @onclick="() => AskDelete(l)">
-                                <Icon Name="trash" Class="size-4" />
-                            </button>
+                            <span class="inline-flex" title="@DeleteTitle(l)">
+                                <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(l.TransactionCount > 0)" aria-label="@($"Delete {l.Name}")" @onclick="() => AskDelete(l)">
+                                    <Icon Name="trash" Class="size-4" />
+                                </button>
+                            </span>
                         </div>
                     </li>
                 }
             </ul>
-        </div>
-        <p class="mt-3 text-sm text-ink-soft">A location can be deleted only if no stock movement used it. The delete button is off for locations with movements.</p>
-    }
+        }
+    </div>
+    <p class="mt-3 text-sm text-ink-soft">A location can be deleted only if no stock movement used it. The delete button is off for locations with movements.</p>
 }
-
 <Sheet @ref="sheet" @bind-Open="sheetOpen" Title="@(editing is null ? "Add location" : "Edit location")"
        Description="@(editing is null ? "A room, shelf or store where stock is kept." : "Past movements keep pointing at this location.")">
     <EditForm Model="form" OnValidSubmit="SaveAsync" class="flex min-h-0 flex-1 flex-col">
@@ -160,6 +188,14 @@ else
     private LocationItem? editing;
     private LocationItem? deleting;
     private LocationForm form = new();
+
+    private string Summary => string.IsNullOrWhiteSpace(search)
+        ? $"{Fmt.Number(Items?.Count ?? 0)} {(Items?.Count == 1 ? "location" : "locations")} · {Fmt.Number(Items?.Sum(l => l.TransactionCount) ?? 0)} movements"
+        : $"{Fmt.Number(Shown.Count)} of {Fmt.Number(Items?.Count ?? 0)} locations · {Fmt.Number(Shown.Sum(l => l.TransactionCount))} movements";
+
+    private IReadOnlyList<FilterChips.FilterChip> Chips => string.IsNullOrWhiteSpace(search) ? [] : [new("search", "Search", search.Trim())];
+
+    private void ClearSearch() => search = null;
 
     private List<LocationItem> Shown => string.IsNullOrWhiteSpace(search)
         ? Items ?? []

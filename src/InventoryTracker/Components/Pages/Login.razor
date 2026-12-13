@@ -13,74 +13,123 @@
 <PageTitle>Sign in · Inventory Tracker</PageTitle>
 
 <div class="min-h-dvh lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-    <section class="ledger-rules relative hidden overflow-hidden bg-brand-900 p-12 text-brand-50 lg:flex lg:flex-col lg:justify-between xl:p-16" aria-hidden="true">
+    <section class="ledger-rules relative hidden overflow-hidden bg-brand-950 p-10 text-brand-50 lg:flex lg:flex-col lg:justify-between lg:gap-8 xl:px-14 xl:py-12" aria-label="About Inventory Tracker">
         <div class="flex items-center gap-3">
-            <span class="grid size-9 place-items-center rounded-control bg-brand-50 text-brand-800">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="size-5"><path d="M5 6h14M5 12h14M5 18h8" /></svg>
-            </span>
+            <BrandMark Class="size-9" />
             <span class="font-display text-lg font-semibold tracking-tight">Inventory Tracker</span>
         </div>
 
-        <div class="max-w-lg">
-            <h2 class="text-4xl leading-[1.1] font-semibold tracking-tight xl:text-5xl">Know what is on the shelf, and what is about to run out.</h2>
-            <p class="mt-5 max-w-md text-base text-brand-200">Every delivery, sale and count goes into one ledger. Low stock shows up with the supplier to call.</p>
-        </div>
+        <div class="max-w-xl">
+            <h2 class="text-[clamp(2rem,1.1rem+2.1vw,2.875rem)] leading-[1.06] font-semibold tracking-tight">Know what is on the shelf, and what is about to run out.</h2>
+            <p class="mt-4 hidden max-w-md text-base text-brand-200 xl:block">Every delivery, sale and count goes into one ledger, so the numbers you see are the numbers on the shelf.</p>
 
-        <div class="max-w-md rounded-card bg-brand-800/70 p-5 font-mono text-[0.8125rem] text-brand-100 shadow-ring">
-            <p class="mb-3 text-xs tracking-wider text-brand-300 uppercase">Today's ledger</p>
-            <ul class="space-y-2">
-                <li class="flex justify-between gap-4"><span>HT-HAM-016  Claw hammer</span><span class="text-brand-300">+24</span></li>
-                <li class="flex justify-between gap-4"><span>PA-LAT-04L  Latex paint, white 4 L</span><span class="text-low-dot">&minus;3</span></li>
-                <li class="flex justify-between gap-4"><span>EL-LED-09W  LED bulb 9 W</span><span class="text-low-dot">&minus;12</span></li>
-                <li class="flex justify-between gap-4"><span>PL-PVC-100  PVC pipe 1 in</span><span class="text-brand-300">+40</span></li>
-            </ul>
+            @* Ledger illustration. Products are from the sample data; the movements are examples. *@
+            <div class="mt-8 max-w-[30rem] xl:mt-10 xl:flex xl:max-w-none xl:items-end xl:gap-4" aria-hidden="true">
+                <div class="min-w-0 flex-1 overflow-hidden rounded-card bg-surface text-ink shadow-lg xl:max-w-[28rem]">
+                    <div class="flex items-center justify-between border-b border-line bg-sunken px-4 py-2.5">
+                        <p class="eyebrow">Stock ledger</p>
+                        <p class="text-xs text-ink-soft">Today</p>
+                    </div>
+                    <ul class="divide-y divide-line/70 text-sm">
+                        <li class="flex items-center gap-3 px-4 py-2.5">
+                            <span class="badge badge-in"><Icon Name="arrow-down-to-line" Class="size-3.5" Stroke="2" />IN</span>
+                            <span class="min-w-0 flex-1"><span class="sku block">HT-HAM-016</span><span class="block truncate text-[0.8125rem]">Claw Hammer 16oz</span></span>
+                            <span class="font-medium text-in-ink tabular-nums">+24</span>
+                        </li>
+                        <li class="flex items-center gap-3 px-4 py-2.5">
+                            <span class="badge badge-out"><Icon Name="arrow-up-from-line" Class="size-3.5" Stroke="2" />OUT</span>
+                            <span class="min-w-0 flex-1"><span class="sku block">PA-LAT-04L</span><span class="block truncate text-[0.8125rem]">Latex Paint White 4L</span></span>
+                            <span class="font-medium text-out-ink tabular-nums">&minus;3</span>
+                        </li>
+                        <li class="flex items-center gap-3 px-4 py-2.5">
+                            <span class="badge badge-out"><Icon Name="arrow-up-from-line" Class="size-3.5" Stroke="2" />OUT</span>
+                            <span class="min-w-0 flex-1"><span class="sku block">EL-LED-09W</span><span class="block truncate text-[0.8125rem]">LED Bulb 9W Daylight</span></span>
+                            <span class="font-medium text-out-ink tabular-nums">&minus;12</span>
+                        </li>
+                        <li class="hidden items-center gap-3 px-4 py-2.5 xl:flex">
+                            <span class="badge badge-in"><Icon Name="arrow-down-to-line" Class="size-3.5" Stroke="2" />IN</span>
+                            <span class="min-w-0 flex-1"><span class="sku block">PL-PVC-100</span><span class="block truncate text-[0.8125rem]">PVC Pipe 1in x 3m</span></span>
+                            <span class="font-medium text-in-ink tabular-nums">+40</span>
+                        </li>
+                    </ul>
+                    <p class="border-t border-line px-4 py-2.5 text-xs text-ink-soft">Movements are added, never edited</p>
+                </div>
+
+                @* Stock gauge: on hand against reorder level, drawn as a half ring. *@
+                <div class="hidden w-40 shrink-0 rounded-card bg-surface px-4 pt-3 pb-3 text-ink shadow-lg xl:block">
+                    <svg viewBox="0 0 100 58" class="mx-auto w-full" fill="none">
+                        <path d="M10 52a40 40 0 0 1 80 0" stroke="var(--color-sunken)" stroke-width="9" stroke-linecap="round" />
+                        <path d="M10 52a40 40 0 0 1 80 0" stroke="var(--color-brand-500)" stroke-width="9" stroke-linecap="round" pathLength="100" stroke-dasharray="46 100" />
+                        <line x1="26" y1="28" x2="31" y2="33" stroke="var(--color-low-dot)" stroke-width="2.5" stroke-linecap="round" />
+                    </svg>
+                    <p class="-mt-5 text-center font-display text-xl leading-none font-semibold tabular-nums">26</p>
+                    <p class="mt-1.5 text-center text-xs text-ink-soft">Latex Paint White 4L<br />Reorder at 10</p>
+                </div>
+            </div>
         </div>
+        <ul class="grid max-w-md gap-3 text-sm text-brand-100">
+            <li class="flex items-start gap-3"><Icon Name="history" Class="mt-0.5 size-[1.125rem] text-brand-300" /><span>Stock history is read-only. Entries cannot be edited or deleted.</span></li>
+            <li class="flex items-start gap-3"><Icon Name="shield-check" Class="mt-0.5 size-[1.125rem] text-brand-300" /><span>Stock can never go below zero. The database refuses the movement.</span></li>
+            <li class="flex items-start gap-3"><Icon Name="truck" Class="mt-0.5 size-[1.125rem] text-brand-300" /><span>Low stock shows which supplier to call.</span></li>
+        </ul>
     </section>
 
     <main class="flex min-h-dvh items-center justify-center px-4 py-10 sm:px-8 lg:min-h-0">
         <div class="w-full max-w-sm">
-            <div class="mb-8 flex items-center gap-3 lg:hidden">
+            <div class="rise mb-8 flex items-center gap-3 lg:hidden" style="--i:0">
                 <BrandMark Class="size-9" />
                 <span class="font-display text-lg font-semibold tracking-tight">Inventory Tracker</span>
             </div>
 
-            <h1 class="text-3xl font-semibold tracking-tight">Sign in</h1>
-            <p class="mt-1.5 text-sm text-ink-soft">Use your admin account to manage stock.</p>
+            <div class="rise" style="--i:1">
+                <h1 class="text-title">Sign in</h1>
+                <p class="mt-1.5 text-sm text-ink-soft">Use your admin account to manage stock.</p>
+            </div>
 
-            <EditForm Model="Input" FormName="login" OnValidSubmit="SignInAsync" class="mt-8 space-y-5">
+            <EditForm Model="Input" FormName="login" OnValidSubmit="SignInAsync" class="mt-8 space-y-5" novalidate data-submit-loading>
                 <DataAnnotationsValidator />
 
                 @if (error is not null)
                 {
-                    <div class="form-error" role="alert">@error</div>
+                    <div class="form-error flex items-start gap-2.5" role="alert">
+                        <Icon Name="circle-x" Class="mt-0.5 size-[1.125rem]" />
+                        <span>@error</span>
+                    </div>
                 }
 
-                <div>
+                <div class="rise" style="--i:2">
                     <label for="email" class="label">Email</label>
-                    <InputText id="email" type="email" class="input" @bind-Value="Input!.Email" autocomplete="username" inputmode="email" required />
+                    <InputText id="email" type="email" class="input" @bind-Value="Input!.Email" autocomplete="username" inputmode="email" autofocus="@(error is null)" />
                     <ValidationMessage For="() => Input!.Email" />
                 </div>
-                <div>
+                <div class="rise" style="--i:3">
                     <label for="password" class="label">Password</label>
-                    <InputText id="password" type="password" class="input" @bind-Value="Input!.Password" autocomplete="current-password" required />
+                    <InputText id="password" type="password" class="input" @bind-Value="Input!.Password" autocomplete="current-password" />
                     <ValidationMessage For="() => Input!.Password" />
                 </div>
 
-                <button type="submit" class="btn btn-primary w-full">Sign in</button>
+                <div class="rise" style="--i:4">
+                    <button type="submit" class="btn btn-primary btn-lg w-full">
+                        <span class="spinner btn-spinner" aria-hidden="true"></span>
+                        <span class="btn-label" data-loading-text="Signing in…">Sign in</span>
+                    </button>
+                </div>
             </EditForm>
 
             @if (Env.IsDevelopment())
             {
-                <div class="mt-8 rounded-control bg-sunken px-4 py-3 text-sm">
-                    <p class="eyebrow">Demo account</p>
-                    <p class="mt-1 font-mono text-[0.8125rem] break-words">Email: admin@invtracker.local</p>
+                <div class="rise mt-8 rounded-control bg-sunken px-4 py-3 text-sm shadow-[inset_0_0_0_1px_oklch(0.24_0.02_160/0.06)]" style="--i:5">
+                    <div class="flex items-center justify-between gap-3">
+                        <p class="eyebrow">Demo account</p>
+                        <button type="button" class="-my-2 -mr-2 inline-flex min-h-10 items-center rounded-chip px-2 text-xs font-medium text-brand-700 underline underline-offset-4 hover:text-brand-800" data-demo-fill data-email="admin@invtracker.local" data-password="Admin@123">Fill in</button>
+                    </div>
+                    <p class="mt-1.5 font-mono text-[0.8125rem] break-words">Email: admin@invtracker.local</p>
                     <p class="font-mono text-[0.8125rem] break-words">Password: Admin@123</p>
                 </div>
             }
         </div>
     </main>
 </div>
-
 @code {
     [CascadingParameter] private HttpContext? HttpContext { get; set; }
 

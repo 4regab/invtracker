@@ -1,11 +1,14 @@
 @page "/admins"
 @attribute [Authorize]
+@implements IAsyncDisposable
 @using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
 @inject AdminRepository AdminRepo
 @inject ToastService Toasts
+@inject IJSRuntime Js
+@using InventoryTracker.Components.StockUi
 
-<PageHeader Title="Admins" Description="People who can sign in and record stock changes.">
+<PageHeader Title="Admins" Description="@Description">
     <Actions>
         <button type="button" class="btn btn-primary" @onclick="OpenSheet">
             <Icon Name="plus" Class="size-4" Stroke="2" />Add admin
@@ -23,8 +26,11 @@
 }
 else if (Items is null)
 {
-    <div class="card space-y-4 p-5" aria-busy="true">
-        <Skeleton Class="h-5 w-48" /><Skeleton Class="h-5 w-64" /><Skeleton Class="h-5 w-56" />
+    <div class="card divide-y divide-line" aria-busy="true" aria-label="Loading admins">
+        @for (var i = 0; i < 3; i++)
+        {
+            <div class="flex items-center gap-4 px-4 py-4 sm:px-5"><Skeleton Class="size-11 rounded-full" /><div class="flex-1 space-y-2"><Skeleton Class="h-4 w-40" /><Skeleton Class="h-3 w-56" /></div></div>
+        }
     </div>
 }
 else if (Items.Count == 0)
@@ -37,56 +43,71 @@ else if (Items.Count == 0)
 }
 else
 {
-    <div class="card overflow-hidden">
-        <table class="ledger hidden md:table">
-            <caption class="sr-only">Admins</caption>
-            <thead>
-                <tr>
-                    <th scope="col">Name</th>
-                    <th scope="col">Email</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Added</th>
-                    <th scope="col"><span class="sr-only">Actions</span></th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var a in Items)
-                {
-                    <tr @key="a.AdminId" class="@(a.IsActive ? null : "text-ink-soft")">
-                        <td class="font-medium"><span class="inline-flex flex-wrap items-center gap-2">@a.FullName @if (a.AdminId == currentAdminId) { <Badge Tone="ok">You</Badge> }</span></td>
-                        <td class="text-ink-soft [overflow-wrap:anywhere]">@a.Email</td>
-                        <td class="whitespace-nowrap"><Badge Tone="@(a.IsActive ? "ok" : "neutral")">@(a.IsActive ? "Active" : "Inactive")</Badge></td>
-                        <td class="whitespace-nowrap text-ink-soft">@Fmt.Date(a.CreatedAt)</td>
-                        <td>
-                            <div class="flex justify-end gap-1">@RowActions(a)</div>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+    <ul class="card divide-y divide-line">
+        <li class="hidden grid-cols-[2.75rem_minmax(0,1fr)_11rem_6.5rem_2.5rem] gap-x-4 rounded-t-card bg-sunken px-5 py-2.5 md:grid" aria-hidden="true">
+            <span></span><span class="eyebrow">Member</span><span class="eyebrow">Role</span><span class="eyebrow">Status</span><span></span>
+        </li>
+        @foreach (var a in Items)
+        {
+            <li class="grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3.5 sm:px-5 md:grid-cols-[2.75rem_minmax(0,1fr)_11rem_6.5rem_2.5rem] md:gap-x-4" @key="a.AdminId">
+                <span class="@(a.IsActive ? null : "opacity-50 grayscale")"><Avatar Name="@a.FullName" Class="size-11 text-base" /></span>
 
-        <ul class="divide-y divide-line md:hidden">
-            @foreach (var a in Items)
-            {
-                <li class="flex items-start justify-between gap-2 py-3 pr-2 pl-4" @key="a.AdminId">
-                    <div class="min-w-0 py-1 @(a.IsActive ? null : "text-ink-soft")">
-                        <p class="flex flex-wrap items-center gap-2 font-medium">
-                            <span class="break-words">@a.FullName</span>
-                            @if (a.AdminId == currentAdminId) { <Badge Tone="ok">You</Badge> }
-                            <Badge Tone="@(a.IsActive ? "ok" : "neutral")">@(a.IsActive ? "Active" : "Inactive")</Badge>
-                        </p>
-                        <p class="mt-0.5 text-sm text-ink-soft [overflow-wrap:anywhere]">@a.Email</p>
-                        <p class="mt-0.5 text-xs text-ink-soft">Added @Fmt.Date(a.CreatedAt)</p>
-                        @if (a.AdminId == currentAdminId)
-                        {
-                            <p class="mt-1 text-xs text-ink-soft">You cannot deactivate your own account.</p>
-                        }
-                    </div>
-                    <div class="flex shrink-0 items-center">@RowActions(a)</div>
-                </li>
-            }
-        </ul>
-    </div>
+                <div class="min-w-0 @(a.IsActive ? null : "text-ink-soft")">
+                    <p class="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+                        <span class="break-words">@a.FullName</span>
+                        @if (a.AdminId == currentAdminId) { <Badge Tone="ok">You</Badge> }
+                        <span class="md:hidden"><Badge Tone="@(a.IsActive ? "ok" : "neutral")">@(a.IsActive ? "Active" : "Inactive")</Badge></span>
+                    </p>
+                    <p class="text-sm text-ink-soft [overflow-wrap:anywhere]">@a.Email</p>
+                    <p class="mt-0.5 text-xs text-ink-soft md:hidden">Admin &middot; Joined @Fmt.Date(a.CreatedAt)</p>
+                </div>
+
+                <div class="hidden text-sm md:block @(a.IsActive ? null : "text-ink-soft")">
+                    <p class="font-medium">Admin</p>
+                    <p class="text-xs text-ink-soft">Joined @Fmt.Date(a.CreatedAt)</p>
+                </div>
+
+                <div class="hidden md:block"><Badge Tone="@(a.IsActive ? "ok" : "neutral")">@(a.IsActive ? "Active" : "Inactive")</Badge></div>
+
+                <div class="relative justify-self-end">
+                    <button type="button" id="@TriggerId(a)" class="btn btn-ghost btn-icon btn-sm" aria-label="@($"Actions for {a.FullName}")"
+                            aria-haspopup="menu" aria-expanded="@(menuFor == a.AdminId ? "true" : "false")" aria-controls="@(menuFor == a.AdminId ? MenuId(a) : null)"
+                            @onclick="() => ToggleMenu(a)">
+                        <Glyph Name="ellipsis" Class="size-5" Stroke="2" />
+                    </button>
+                    @if (menuFor == a.AdminId)
+                    {
+                        <button type="button" class="fixed inset-0 z-20 cursor-default" tabindex="-1" aria-hidden="true" @onclick="() => CloseMenuAsync(false)"></button>
+                        <div id="@MenuId(a)" role="menu" aria-label="@($"Actions for {a.FullName}")" class="menu-in absolute top-full right-0 z-30 mt-1 w-60 rounded-card bg-surface p-1 shadow-pop">
+                            <button type="button" role="menuitem" class="@MenuItem" aria-label="@($"Change password for {a.FullName}")" @onclick="() => PasswordFromMenuAsync(a)">
+                                <Icon Name="key-round" Class="size-4 text-ink-soft" />Change password
+                            </button>
+                            @if (a.IsActive)
+                            {
+                                var isSelf = a.AdminId == currentAdminId;
+                                <button type="button" role="menuitem" class="@MenuItem @(isSelf ? null : "text-out-ink hover:bg-out-bg focus-visible:bg-out-bg")" disabled="@isSelf"
+                                        aria-label="@($"Deactivate {a.FullName}")" @onclick="() => ToggleFromMenuAsync(a)">
+                                    <Icon Name="user-x" Class="size-4" />
+                                    <span class="min-w-0">Deactivate
+                                        @if (isSelf)
+                                        {
+                                            <span class="block text-xs font-normal text-ink-soft">You cannot deactivate yourself.</span>
+                                        }
+                                    </span>
+                                </button>
+                            }
+                            else
+                            {
+                                <button type="button" role="menuitem" class="@MenuItem" aria-label="@($"Reactivate {a.FullName}")" @onclick="() => ToggleFromMenuAsync(a)">
+                                    <Icon Name="user-check" Class="size-4 text-ink-soft" />Reactivate
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
     <p class="mt-3 text-sm text-ink-soft">An inactive admin cannot sign in, and their past stock movements stay on record. You cannot deactivate yourself or the last active admin.</p>
 }
 <Sheet @ref="sheet" @bind-Open="sheetOpen" Title="Add admin" Description="They can sign in right away with this password.">
@@ -107,17 +128,8 @@ else
                 <InputText id="admin-email" type="email" class="input" @bind-Value="form.Email" autocomplete="off" inputmode="email" />
                 <ValidationMessage For="() => form.Email" />
             </div>
-            <div>
-                <label for="admin-password" class="label">Password</label>
-                <InputText id="admin-password" type="password" class="input" @bind-Value="form.Password" autocomplete="new-password" />
-                <p class="hint">At least 8 characters.</p>
-                <ValidationMessage For="() => form.Password" />
-            </div>
-            <div>
-                <label for="admin-confirm" class="label">Confirm password</label>
-                <InputText id="admin-confirm" type="password" class="input" @bind-Value="form.ConfirmPassword" autocomplete="new-password" />
-                <ValidationMessage For="() => form.ConfirmPassword" />
-            </div>
+            <PasswordField Id="admin-password" Label="Password" @bind-Value="form.Password" ShowStrength="true" />
+            <PasswordField Id="admin-confirm" Label="Confirm password" @bind-Value="form.ConfirmPassword" Hint="Type the same password again." />
         </div>
         <div class="sheet-footer">
             <button type="button" class="btn btn-secondary" @onclick="CancelAsync">Cancel</button>
@@ -134,17 +146,8 @@ else
             {
                 <div class="form-error" role="alert">@pwError</div>
             }
-            <div>
-                <label for="pw-new" class="label">New password</label>
-                <InputText id="pw-new" type="password" class="input" @bind-Value="pwForm.NewPassword" autocomplete="new-password" />
-                <p class="hint">At least 8 characters.</p>
-                <ValidationMessage For="() => pwForm.NewPassword" />
-            </div>
-            <div>
-                <label for="pw-confirm" class="label">Confirm new password</label>
-                <InputText id="pw-confirm" type="password" class="input" @bind-Value="pwForm.ConfirmPassword" autocomplete="new-password" />
-                <ValidationMessage For="() => pwForm.ConfirmPassword" />
-            </div>
+            <PasswordField Id="pw-new" Label="New password" @bind-Value="pwForm.NewPassword" ShowStrength="true" />
+            <PasswordField Id="pw-confirm" Label="Confirm new password" @bind-Value="pwForm.ConfirmPassword" Hint="Type the same password again." />
         </div>
         <div class="sheet-footer">
             <button type="button" class="btn btn-secondary" @onclick="ClosePasswordAsync">Cancel</button>
@@ -158,25 +161,7 @@ else
                ConfirmText="@(toggling is { IsActive: true } ? "Deactivate" : "Reactivate")" Danger="@(toggling is { IsActive: true })" OnConfirm="ToggleAsync" />
 
 @code {
-    private RenderFragment RowActions(AdminListItem a) => @<text>
-        <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Change password" aria-label="@($"Change password for {a.FullName}")" @onclick="() => OpenPassword(a)">
-            <Icon Name="key-round" Class="size-4" />
-        </button>
-        @if (a.IsActive)
-        {
-            var self = a.AdminId == currentAdminId;
-            <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@self" title="@(self ? "You cannot deactivate your own account." : "Deactivate")"
-                    aria-label="@($"Deactivate {a.FullName}")" @onclick="() => AskToggle(a)">
-                <Icon Name="user-x" Class="size-4" />
-            </button>
-        }
-        else
-        {
-            <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Reactivate" aria-label="@($"Reactivate {a.FullName}")" @onclick="() => AskToggle(a)">
-                <Icon Name="user-check" Class="size-4" />
-            </button>
-        }
-    </text>;
+    private const string MenuItem = "flex min-h-11 w-full items-center gap-2.5 rounded-control px-3 text-left text-sm font-medium transition-colors duration-150 hover:bg-sunken focus-visible:bg-sunken focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
 
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
@@ -200,6 +185,28 @@ else
 
     private bool toggleOpen;
     private AdminListItem? toggling;
+
+    private int? menuFor;
+    private bool menuPending;
+    private string? menuTrigger;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<Admins>? self;
+
+    private string Description
+    {
+        get
+        {
+            const string intro = "People who can sign in and record stock changes.";
+            if (Items is not { Count: > 0 }) return intro;
+            var active = Items.Count(a => a.IsActive);
+            var off = Items.Count - active;
+            return $"{intro} {Fmt.Number(active)} active{(off > 0 ? $", {Fmt.Number(off)} inactive" : "")}.";
+        }
+    }
+
+    private static string TriggerId(AdminListItem a) => "admin-menu-btn-" + a.AdminId;
+
+    private static string MenuId(AdminListItem a) => "admin-menu-" + a.AdminId;
 
     protected override async Task OnInitializedAsync()
     {
@@ -231,6 +238,74 @@ else
         }
     }
 
+    // ---- Row actions menu ----
+
+    private async Task ToggleMenu(AdminListItem a)
+    {
+        if (menuFor == a.AdminId)
+        {
+            await CloseMenuAsync(true);
+            return;
+        }
+        menuFor = a.AdminId;
+        menuTrigger = TriggerId(a);
+        menuPending = true;
+    }
+
+    private async Task CloseMenuAsync(bool restoreFocus)
+    {
+        var trigger = menuTrigger;
+        menuFor = null;
+        menuTrigger = null;
+        menuPending = false;
+        await ModuleCallAsync("close", restoreFocus ? trigger : null);
+    }
+
+    [JSInvokable]
+    public async Task CloseMenu(bool restoreFocus)
+    {
+        await InvokeAsync(async () =>
+        {
+            await CloseMenuAsync(restoreFocus);
+            StateHasChanged();
+        });
+    }
+
+    // Focus goes back to the menu button first, so the sheet or dialog that opens next returns focus there when it closes.
+    private async Task PasswordFromMenuAsync(AdminListItem a)
+    {
+        await CloseMenuAsync(true);
+        OpenPassword(a);
+    }
+
+    private async Task ToggleFromMenuAsync(AdminListItem a)
+    {
+        await CloseMenuAsync(true);
+        AskToggle(a);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!menuPending || menuFor is not { } id) return;
+        menuPending = false;
+        try
+        {
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/Pages/Admins.razor.js"]);
+            self ??= DotNetObjectReference.Create(this);
+            await module.InvokeVoidAsync("open", "admin-menu-" + id, self);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task ModuleCallAsync(string method, params object?[] args)
+    {
+        if (module is null) return;
+        try { await module.InvokeVoidAsync(method, args); }
+        catch (JSDisconnectedException) { }
+    }
+
+    // ---- Add admin ----
+
     private void OpenSheet()
     {
         form = new();
@@ -260,6 +335,8 @@ else
             saving = false;
         }
     }
+
+    // ---- Change password ----
 
     private void OpenPassword(AdminListItem a)
     {
@@ -291,6 +368,8 @@ else
         }
     }
 
+    // ---- Deactivate and reactivate ----
+
     private void AskToggle(AdminListItem a)
     {
         toggling = a;
@@ -310,6 +389,17 @@ else
         {
             Toasts.Error(ex.Message);
         }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (menuFor is not null) await ModuleCallAsync("close", (object?)null);
+        if (module is not null)
+        {
+            try { await module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+        self?.Dispose();
     }
 
     public sealed class PasswordForm

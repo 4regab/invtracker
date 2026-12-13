@@ -8,6 +8,7 @@
 @inject StockMovementLauncher Launcher
 @inject NavigationManager Nav
 @inject IJSRuntime Js
+@using InventoryTracker.Components.StockUi
 
 <PageHeader Title="Stock movements" Description="@(Result is null ? "Every stock in, stock out and count correction." : $"{Fmt.Number(Result.Total)} {(Result.Total == 1 ? "movement" : "movements")}{(Applied.HasFilters ? " match your filters" : " on record")}")">
     <Actions>
@@ -17,7 +18,7 @@
     </Actions>
 </PageHeader>
 
-<section class="card mb-4 space-y-3 p-4" aria-label="Filters">
+<section class="card mb-4 p-3 sm:p-4" aria-label="Filters">
     <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div class="min-w-0 flex-1">
             <SearchInput Value="@Applied.Search" ValueChanged="OnSearch" Placeholder="Search SKU, product, reference" Label="Search movements" />
@@ -26,22 +27,42 @@
             @foreach (var f in TypeFilters)
             {
                 <button type="button" class="@TypeButtonClass(f.Code)" aria-pressed="@(Applied.Type == f.Code ? "true" : "false")" aria-label="@f.Label"
-                        @onclick="() => OnType(f.Code)" @key="f.Label">@f.Short</button>
+                        @onclick="() => OnType(f.Code)" @key="f.Label">
+                    @if (f.Dot is not null) { <span class="@($"size-2 rounded-full {f.Dot}")" aria-hidden="true"></span> }@f.Short
+                </button>
             }
         </div>
     </div>
-    <div class="grid gap-3 sm:grid-cols-3 @(Applied.HasFilters ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" : "") lg:items-end">
-        <div>
-            <label for="tx-location" class="label">Location</label>
-            <select id="tx-location" class="input" value="@(Applied.LocationId?.ToString() ?? "")" @onchange="OnLocation">
-                <option value="">All locations</option>
-                @foreach (var l in Locations)
-                {
-                    <option value="@l.LocationId" @key="l.LocationId">@l.Name</option>
-                }
-            </select>
+    <div class="mt-3 flex flex-col gap-3 border-t border-line pt-3 md:flex-row md:items-center md:justify-between">
+        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Date range">
+            <Glyph Name="calendar" Class="mr-0.5 hidden size-4 text-ink-soft md:block" />
+            @foreach (var p in Presets)
+            {
+                <button type="button" class="@PresetClass(p.Code)" aria-pressed="@(ActivePreset == p.Code ? "true" : "false")" @onclick="() => OnPreset(p.Code)" @key="p.Code">@p.Label</button>
+            }
         </div>
-        <div class="grid grid-cols-2 gap-3 sm:contents">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div class="sm:w-56">
+                <label for="tx-location" class="sr-only">Location</label>
+                <select id="tx-location" class="input" value="@(Applied.LocationId?.ToString() ?? "")" @onchange="OnLocation">
+                    <option value="">All locations</option>
+                    @foreach (var l in Locations)
+                    {
+                        <option value="@l.LocationId" @key="l.LocationId">@l.Name</option>
+                    }
+                </select>
+            </div>
+            @if (Applied.HasFilters)
+            {
+                <button type="button" class="btn btn-ghost" @onclick="ClearFilters">
+                    <Icon Name="x" Class="size-4" />Clear filters
+                </button>
+            }
+        </div>
+    </div>
+    @if (ActivePreset == "custom")
+    {
+        <div class="mt-3 grid grid-cols-2 gap-3 sm:max-w-md">
             <div class="min-w-0">
                 <label for="tx-from" class="label">From</label>
                 <input id="tx-from" type="date" class="input px-2 sm:px-3" value="@DateText(Applied.From)" max="@DateText(Applied.To)" @onchange="OnFrom" />
@@ -51,20 +72,50 @@
                 <input id="tx-to" type="date" class="input px-2 sm:px-3" value="@DateText(Applied.To)" min="@DateText(Applied.From)" @onchange="OnTo" />
             </div>
         </div>
-        @if (Applied.HasFilters)
-        {
-            <div class="sm:col-span-3 lg:col-span-1">
-                <button type="button" class="btn btn-ghost w-full lg:w-auto" @onclick="ClearFilters">
-                    <Icon Name="x" Class="size-4" />Clear filters
-                </button>
-            </div>
-        }
-    </div>
+    }
     @if (Applied.From is { } f1 && Applied.To is { } t1 && f1 > t1)
     {
         <p class="validation-message" role="alert">The start date is after the end date, so nothing can match. Change one of them.</p>
     }
 </section>
+
+@if (loadError is null && Result is { Total: > 0 })
+{
+    @if (Summary is { } s)
+    {
+        <section class="card mb-6 grid grid-cols-2 lg:grid-cols-4 @(loading ? "opacity-60" : null) transition-opacity" aria-label="Summary for @RangeLabel">
+            <div class="border-r border-b border-line p-4 lg:border-b-0">
+                <p class="eyebrow flex items-center gap-1.5"><span class="size-2 rounded-full bg-brand-500" aria-hidden="true"></span>Stock in</p>
+                <p class="mt-1.5 font-display text-2xl font-semibold tracking-tight text-in-ink">@Fmt.Signed(s.In)</p>
+                <p class="mt-0.5 text-xs text-ink-soft tabular-nums">@Fmt.Number(s.InCount) @(s.InCount == 1 ? "movement" : "movements")</p>
+            </div>
+            <div class="border-b border-line p-4 lg:border-r lg:border-b-0">
+                <p class="eyebrow flex items-center gap-1.5"><span class="size-2 rounded-full bg-out-dot" aria-hidden="true"></span>Stock out</p>
+                <p class="mt-1.5 font-display text-2xl font-semibold tracking-tight text-out-ink">@Fmt.Signed(-s.Out)</p>
+                <p class="mt-0.5 text-xs text-ink-soft tabular-nums">@Fmt.Number(s.OutCount) @(s.OutCount == 1 ? "movement" : "movements")</p>
+            </div>
+            <div class="border-r border-line p-4">
+                <p class="eyebrow">Net change</p>
+                <p class="mt-1.5 font-display text-2xl font-semibold tracking-tight @NetTone(s.Net)">@Fmt.Signed(s.Net)</p>
+                <p class="mt-0.5 text-xs text-ink-soft tabular-nums">@(s.AdjustCount > 0 ? $"Includes {Fmt.Signed(s.Adjust)} from counts" : "Units added minus removed")</p>
+            </div>
+            <div class="p-4">
+                <p class="eyebrow">Movements</p>
+                <p class="mt-1.5 font-display text-2xl font-semibold tracking-tight">@Fmt.Number(s.Count)</p>
+                <p class="mt-0.5 truncate text-xs text-ink-soft" title="@RangeLabel">@RangeLabel</p>
+            </div>
+        </section>
+    }
+    else
+    {
+        <div class="card mb-6 grid grid-cols-2 gap-4 p-4 lg:grid-cols-4" aria-hidden="true">
+            @for (var i = 0; i < 4; i++)
+            {
+                <div class="space-y-2"><Skeleton Class="h-3 w-16" /><Skeleton Class="h-7 w-24" /><Skeleton Class="h-3 w-20" /></div>
+            }
+        </div>
+    }
+}
 
 <div id="tx-results" tabindex="-1" class="scroll-mt-20 outline-none">
     @if (loadError is not null)
@@ -77,11 +128,18 @@
     }
     else if (Result is null)
     {
-        <div class="card space-y-4 p-5" aria-busy="true" aria-label="Loading movements">
-            @for (var i = 0; i < 6; i++)
-            {
-                <div class="flex items-center gap-4"><Skeleton Class="h-5 w-24" /><Skeleton Class="h-5 flex-1" /><Skeleton Class="h-5 w-16" /></div>
-            }
+        <div aria-busy="true" aria-label="Loading movements">
+            <Skeleton Class="mb-3 h-5 w-32" />
+            <div class="card divide-y divide-line">
+                @for (var i = 0; i < 6; i++)
+                {
+                    <div class="flex items-center gap-3 px-4 py-4">
+                        <Skeleton Class="size-9 shrink-0 rounded-full" />
+                        <div class="flex-1 space-y-2"><Skeleton Class="h-4 w-2/3" /><Skeleton Class="h-3 w-1/3" /></div>
+                        <Skeleton Class="h-5 w-12" />
+                    </div>
+                }
+            </div>
         </div>
     }
     else if (Result.Total == 0)
@@ -103,91 +161,68 @@
     }
     else
     {
-        <div class="card overflow-hidden transition-opacity @(loading ? "opacity-60" : null)" aria-busy="@(loading ? "true" : "false")">
-            <table class="ledger hidden md:table [&_td]:px-3 [&_th]:px-3 xl:[&_td]:px-4 xl:[&_th]:px-4">
-                <caption class="sr-only">Stock movements, newest first</caption>
-                <thead>
-                    <tr>
-                        <th scope="col">Date</th>
-                        <th scope="col">Product</th>
-                        <th scope="col">Type</th>
-                        <th scope="col" class="num">Change</th>
-                        <th scope="col" class="num">Stock</th>
-                        <th scope="col">Location</th>
-                        <th scope="col" class="hidden xl:table-cell">Notes</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var t in Result.Items)
-                    {
-                        <tr @key="t.TransactionId">
-                            <td class="whitespace-nowrap">
-                                <time datetime="@t.CreatedAt.ToString("s", CultureInfo.InvariantCulture)">
-                                    <span class="block">@Fmt.Date(t.CreatedAt)</span>
-                                    <span class="block text-xs text-ink-soft">@Time(t.CreatedAt)</span>
-                                </time>
-                                <span class="sku mt-1 block">@t.ReferenceNo</span>
-                            </td>
-                            <td class="min-w-36">
-                                <span class="line-clamp-2 font-medium break-words" title="@t.ProductName">@t.ProductName</span>
-                                <span class="sku block">@t.SKU</span>
-                                @if (!string.IsNullOrWhiteSpace(t.Notes))
-                                {
-                                    <span class="mt-0.5 line-clamp-2 text-xs break-words text-ink-soft xl:hidden" title="@t.Notes">@t.Notes</span>
-                                }
-                            </td>
-                            <td class="w-px whitespace-nowrap"><ChangeTypeBadge ChangeType="@t.ChangeType" /></td>
-                            <td class="num w-px font-mono font-medium whitespace-nowrap @QtyTone(t.ChangeType)">@Fmt.Signed(t.SignedQuantity)</td>
-                            <td class="num w-px font-mono whitespace-nowrap text-ink-soft">@Fmt.Number(t.StockBefore) &rarr; <span class="font-medium text-ink">@Fmt.Number(t.StockAfter)</span></td>
-                            <td class="w-px whitespace-nowrap">
-                                <span class="block">@t.LocationName</span>
-                                <span class="block text-xs text-ink-soft">@t.AdminName</span>
-                            </td>
-                            <td class="hidden max-w-60 xl:table-cell">
-                                @if (!string.IsNullOrWhiteSpace(t.Notes))
-                                {
-                                    <span class="line-clamp-2 break-words text-ink-soft" title="@t.Notes">@t.Notes</span>
-                                }
-                                else
-                                {
-                                    <span class="text-ink-faint" aria-label="No notes">&mdash;</span>
-                                }
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-
-            <ul class="divide-y divide-line md:hidden">
-                @foreach (var t in Result.Items)
-                {
-                    <li class="px-4 py-3.5" @key="t.TransactionId">
-                        <div class="flex items-start justify-between gap-3">
-                            <div class="min-w-0">
-                                <p class="line-clamp-2 font-medium break-words" title="@t.ProductName">@t.ProductName</p>
-                                <p class="sku">@t.SKU</p>
-                            </div>
-                            <p class="shrink-0 font-mono text-base font-semibold tabular-nums @QtyTone(t.ChangeType)">@Fmt.Signed(t.SignedQuantity)</p>
-                        </div>
-                        <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                            <ChangeTypeBadge ChangeType="@t.ChangeType" />
-                            <span class="font-mono text-xs tabular-nums text-ink-soft">@Fmt.Number(t.StockBefore) &rarr; <span class="font-medium text-ink">@Fmt.Number(t.StockAfter)</span></span>
-                            <span class="sku ml-auto">@t.ReferenceNo</span>
-                        </div>
-                        <p class="mt-2 text-xs text-ink-soft">
-                            <span class="inline-block max-w-full align-top"><time datetime="@t.CreatedAt.ToString("s", CultureInfo.InvariantCulture)">@Fmt.Date(t.CreatedAt), @Time(t.CreatedAt)</time></span>
-                            <span class="inline-block max-w-full align-top"><span aria-hidden="true">&middot; </span>@t.LocationName</span>
-                            <span class="inline-block max-w-full align-top"><span aria-hidden="true">&middot; </span>@t.AdminName</span>
-                        </p>
-                        @if (!string.IsNullOrWhiteSpace(t.Notes))
+        <div class="transition-opacity @(loading ? "opacity-60" : null)" aria-busy="@(loading ? "true" : "false")">
+            @foreach (var day in Days)
+            {
+                <section class="rise mb-5" style="@($"animation-delay:{Math.Min(day.Index, 4) * 50}ms")" aria-labelledby="@day.HeadingId" @key="day.Date">
+                    <header class="sticky top-14 z-20 flex items-baseline gap-2 bg-paper py-2.5">
+                        <h2 id="@day.HeadingId" class="font-display text-base font-semibold tracking-tight">@day.Label</h2>
+                        @if (day.Sub is not null)
                         {
-                            <p class="mt-1.5 line-clamp-2 text-sm text-ink-soft">@t.Notes</p>
+                            <span class="text-sm text-ink-soft">@day.Sub</span>
                         }
-                    </li>
-                }
-            </ul>
+                    </header>
+                    <ul class="card divide-y divide-line">
+                        @foreach (var t in day.Rows)
+                        {
+                            <li class="row grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-4 py-3.5 md:grid-cols-[2.25rem_minmax(0,1fr)_5.5rem_7.5rem_minmax(0,10rem)_2rem] md:items-center md:gap-x-4 xl:grid-cols-[2.25rem_minmax(0,1fr)_5.5rem_8rem_minmax(0,12rem)_2rem]" @key="t.TransactionId">
+                                <span class="@($"col-start-1 row-span-2 row-start-1 grid size-9 place-items-center rounded-full md:col-auto md:row-auto md:row-span-1 {BadgeTone(t.ChangeType)}")" title="@Fmt.ChangeTypeLabel(t.ChangeType)">
+                                    <Icon Name="@TypeIcon(t.ChangeType)" Class="size-[1.125rem]" Stroke="2" /><span class="sr-only">@Fmt.ChangeTypeLabel(t.ChangeType)</span>
+                                </span>
 
-            <Pager Page="Applied.Page" PageSize="PageSize" Total="Result.Total" PageChanged="OnPage" />
+                                <div class="col-start-2 row-start-1 min-w-0 md:col-auto md:row-auto">
+                                    <p class="line-clamp-2 font-medium break-words" title="@t.ProductName">@t.ProductName</p>
+                                    <p class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                        <span class="@Chip">@t.ReferenceNo</span>
+                                        <span class="sku">@t.SKU</span>
+                                    </p>
+                                    @if (!string.IsNullOrWhiteSpace(t.Notes))
+                                    {
+                                        <p class="mt-1 line-clamp-2 text-xs break-words text-ink-soft" title="@t.Notes">@t.Notes</p>
+                                    }
+                                </div>
+
+                                <p class="@($"col-start-3 row-start-1 text-right md:col-auto md:row-auto {QtyTone(t.ChangeType)}")">
+                                    <span class="block font-mono text-lg font-semibold tabular-nums">@Fmt.Signed(t.SignedQuantity)</span>
+                                    <span class="hidden text-xs md:block">@Fmt.ChangeTypeLabel(t.ChangeType)</span>
+                                </p>
+
+                                <p class="col-start-3 row-start-2 text-right font-mono text-xs whitespace-nowrap tabular-nums text-ink-soft md:col-auto md:row-auto md:text-sm">
+                                    @Fmt.Number(t.StockBefore) &rarr; <span class="font-medium text-ink">@Fmt.Number(t.StockAfter)</span>
+                                </p>
+
+                                <div class="col-start-2 row-start-2 min-w-0 text-xs text-ink-soft md:col-auto md:row-auto md:text-sm">
+                                    <p class="truncate md:text-ink" title="@t.LocationName">
+                                        <span class="@($"font-medium md:hidden {QtyTone(t.ChangeType)}")">@Fmt.ChangeTypeLabel(t.ChangeType)<span aria-hidden="true"> &middot; </span></span>@t.LocationName
+                                    </p>
+                                    <p class="flex min-w-0 items-center gap-1.5">
+                                        <time class="whitespace-nowrap tabular-nums" datetime="@t.CreatedAt.ToString("s", CultureInfo.InvariantCulture)">@Time(t.CreatedAt)</time>
+                                        <span class="flex min-w-0 items-center gap-1.5 md:hidden"><span aria-hidden="true">&middot;</span><span class="truncate">@t.AdminName</span></span>
+                                    </p>
+                                </div>
+
+                                <span class="hidden md:block" title="@t.AdminName">
+                                    <Avatar Name="@t.AdminName" Class="size-8 text-xs" /><span class="sr-only">@t.AdminName</span>
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                </section>
+            }
+
+            <div class="card [&>nav]:border-t-0">
+                <Pager Page="Applied.Page" PageSize="PageSize" Total="Result.Total" PageChanged="OnPage" />
+            </div>
         </div>
     }
 </div>
@@ -195,15 +230,39 @@
 @code {
     private const int PageSize = 20;
 
-    private sealed record TypeFilterButton(string? Code, string Short, string Label);
+    private const string Chip = "inline-flex shrink-0 items-center rounded-md bg-sunken px-1.5 py-0.5 font-mono text-xs text-ink-soft";
+
+    private sealed record TypeFilterButton(string? Code, string Short, string Label, string? Dot);
 
     private static readonly TypeFilterButton[] TypeFilters =
     [
-        new(null, "All", "All movements"),
-        new("IN", "In", "Stock in"),
-        new("OUT", "Out", "Stock out"),
-        new("ADJUSTMENT", "Adjust", "Adjustments"),
+        new(null, "All", "All movements", null),
+        new("IN", "In", "Stock in", "bg-brand-500"),
+        new("OUT", "Out", "Stock out", "bg-out-dot"),
+        new("ADJUSTMENT", "Adjust", "Adjustments", "bg-adj-ink"),
     ];
+
+    private sealed record PresetButton(string Code, string Label);
+
+    private static readonly PresetButton[] Presets =
+    [
+        new("all", "All time"),
+        new("today", "Today"),
+        new("7d", "7 days"),
+        new("30d", "30 days"),
+        new("custom", "Custom"),
+    ];
+
+    private sealed record Day(int Index, DateTime Date, string Label, string? Sub, List<TransactionRow> Rows)
+    {
+        public string HeadingId => "tx-day-" + Date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Totals for every movement that matches the filters, not just the page on screen.</summary>
+    public sealed record Totals(int In, int Out, int Adjust, int Count, int InCount, int OutCount, int AdjustCount)
+    {
+        public int Net => In - Out + Adjust;
+    }
 
     /// <summary>The filters and page the user has applied. Parsed from the query string, which is the single source of truth.</summary>
     private sealed record Query(string? Search, string? Type, int? LocationId, DateOnly? From, DateOnly? To, int Page)
@@ -211,6 +270,9 @@
         public bool HasFilters => Search is not null || Type is not null || LocationId is not null || From is not null || To is not null;
 
         public string Key => string.Join('|', Search, Type, LocationId, From, To, Page);
+
+        /// <summary>The same as Key without the page, because the totals do not change from page to page.</summary>
+        public string FilterKey => string.Join('|', Search, Type, LocationId, From, To);
 
         public TransactionFilter ToFilter() => new(Search, Type, null, LocationId, From, To);
     }
@@ -226,6 +288,8 @@
     [PersistentState] public PagedResult<TransactionRow>? Result { get; set; }
     [PersistentState] public string? LoadedKey { get; set; }
     [PersistentState] public List<LocationItem>? LocationData { get; set; }
+    [PersistentState] public Totals? Summary { get; set; }
+    [PersistentState] public string? SummaryKey { get; set; }
 
     private List<LocationItem> Locations => LocationData ?? [];
 
@@ -234,6 +298,7 @@
     private bool loading;
     private int loadSeq;
     private bool scrollPending;
+    private bool customOpen;
     private IJSObjectReference? module;
     private bool disposed;
 
@@ -271,14 +336,19 @@
     private static DateOnly? ParseDate(string? text) =>
         DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
 
-    private async Task LoadAsync(Query query)
+    private async Task LoadAsync(Query query, bool refreshTotals = false)
     {
         var seq = ++loadSeq;
         loading = true;
         loadError = null;
         try
         {
-            var result = await Stock.GetTransactionsAsync(query.ToFilter(), query.Page, PageSize);
+            // The totals cover the whole filter (history is a few hundred rows), so they load only when the filter changes.
+            var needTotals = refreshTotals || Summary is null || SummaryKey != query.FilterKey;
+            var pageTask = Stock.GetTransactionsAsync(query.ToFilter(), query.Page, PageSize);
+            var rowsTask = needTotals ? Stock.ListTransactionsAsync(query.ToFilter()) : null;
+            var result = await pageTask;
+            var rows = rowsTask is null ? null : await rowsTask;
             if (seq != loadSeq) return; // a newer request has started; drop this answer
 
             // A page past the end (for example after a filter change from a bookmarked link) falls back to the last page.
@@ -290,6 +360,11 @@
             }
             Result = result;
             LoadedKey = query.Key;
+            if (rows is not null)
+            {
+                Summary = Tally(rows);
+                SummaryKey = query.FilterKey;
+            }
         }
         catch (AppException ex)
         {
@@ -301,7 +376,22 @@
         }
     }
 
-    private Task ReloadAsync() => LoadAsync(Applied);
+    private static Totals Tally(IReadOnlyList<TransactionRow> rows)
+    {
+        int inQty = 0, outQty = 0, adjust = 0, inN = 0, outN = 0, adjN = 0;
+        foreach (var r in rows)
+        {
+            switch (r.ChangeType)
+            {
+                case "IN": inQty += r.SignedQuantity; inN++; break;
+                case "OUT": outQty -= r.SignedQuantity; outN++; break;
+                default: adjust += r.SignedQuantity; adjN++; break;
+            }
+        }
+        return new Totals(inQty, outQty, adjust, rows.Count, inN, outN, adjN);
+    }
+
+    private Task ReloadAsync() => LoadAsync(Applied, refreshTotals: true);
 
     private async void OnRecorded()
     {
@@ -309,7 +399,7 @@
         {
             await InvokeAsync(async () =>
             {
-                await LoadAsync(Applied);
+                await LoadAsync(Applied, refreshTotals: true);
                 StateHasChanged();
             });
         }
@@ -344,9 +434,69 @@
 
     private void OnPage(int page) => Go(Applied with { Page = page });
 
-    private void ClearFilters() => Go(new Query(null, null, null, null, null, 1));
+    private void ClearFilters()
+    {
+        customOpen = false;
+        Go(new Query(null, null, null, null, null, 1));
+    }
+
+    // Presets set an open-ended range ("from N days ago"), so a saved link keeps meaning "up to now".
+    private void OnPreset(string code)
+    {
+        customOpen = code == "custom";
+        if (code == "custom") return;
+        var today = Today;
+        DateOnly? from = code switch { "today" => today, "7d" => today.AddDays(-6), "30d" => today.AddDays(-29), _ => null };
+        Go(Applied with { From = from, To = null, Page = 1 });
+    }
 
     // ---- Display helpers ----
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+
+    private string ActivePreset
+    {
+        get
+        {
+            if (customOpen) return "custom";
+            if (Applied is { From: null, To: null }) return "all";
+            if (Applied.To is not null || Applied.From is null) return "custom";
+            var today = Today;
+            if (Applied.From == today) return "today";
+            if (Applied.From == today.AddDays(-6)) return "7d";
+            if (Applied.From == today.AddDays(-29)) return "30d";
+            return "custom";
+        }
+    }
+
+    private string RangeLabel => ActivePreset switch
+    {
+        "all" => "All time",
+        "today" => "Today",
+        "7d" => "Last 7 days",
+        "30d" => "Last 30 days",
+        _ => Applied is { From: { } f, To: { } t } ? $"{Fmt.Date(f.ToDateTime(TimeOnly.MinValue))} to {Fmt.Date(t.ToDateTime(TimeOnly.MinValue))}"
+            : Applied.From is { } from ? $"Since {Fmt.Date(from.ToDateTime(TimeOnly.MinValue))}"
+            : Applied.To is { } to ? $"Up to {Fmt.Date(to.ToDateTime(TimeOnly.MinValue))}"
+            : "Any date",
+    };
+
+    private IEnumerable<Day> Days
+    {
+        get
+        {
+            var today = DateTime.Today;
+            var index = 0;
+            foreach (var g in Result!.Items.GroupBy(t => t.CreatedAt.Date))
+            {
+                var day = g.Key;
+                var label = day == today ? "Today" : day == today.AddDays(-1) ? "Yesterday"
+                    : day.ToString(day.Year == today.Year ? "ddd, d MMM" : "ddd, d MMM yyyy", Fmt.Ph);
+                var sub = day == today || day == today.AddDays(-1) ? day.ToString("ddd, d MMM", Fmt.Ph) : null;
+                yield return new Day(index++, day, label, sub, [.. g]);
+            }
+        }
+    }
 
     private string ExportHref => QueryHelpers.AddQueryString("/export/transactions.csv", new Dictionary<string, string?>
     {
@@ -368,9 +518,29 @@
         _ => "text-adj-ink",
     };
 
+    private static string BadgeTone(string changeType) => changeType switch
+    {
+        "IN" => "bg-in-bg text-in-ink",
+        "OUT" => "bg-out-bg text-out-ink",
+        _ => "bg-adj-bg text-adj-ink",
+    };
+
+    private static string TypeIcon(string changeType) => changeType switch
+    {
+        "IN" => "arrow-down-to-line",
+        "OUT" => "arrow-up-from-line",
+        _ => "sliders",
+    };
+
+    private static string NetTone(int net) => net > 0 ? "text-in-ink" : net < 0 ? "text-out-ink" : "text-ink";
+
     private string TypeButtonClass(string? code) =>
-        "min-h-10 rounded-control px-1 text-sm font-medium transition-colors " +
+        "flex min-h-10 items-center justify-center gap-1.5 rounded-control px-1 text-sm font-medium transition-[background-color,color,box-shadow] duration-150 " +
         (Applied.Type == code ? "bg-surface text-ink shadow-card" : "text-ink-soft hover:text-ink");
+
+    private string PresetClass(string code) =>
+        "inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-medium transition-[background-color,color,box-shadow,scale] duration-150 ease-out active:scale-[0.96] lg:min-h-8 " +
+        (ActivePreset == code ? "bg-brand-50 text-brand-800 shadow-[0_0_0_1px_var(--color-brand-300)]" : "bg-sunken text-ink-soft hover:bg-line hover:text-ink");
 
     // ---- Scroll back to the results after paging ----
 

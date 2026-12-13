@@ -1,0 +1,40 @@
+@using System.Globalization
+@* Stock against reorder level. The tick marks the reorder level; the bar runs to twice that, or the stock if it is higher. *@
+<span class="relative flex h-3 w-full items-center @Class" aria-hidden="true">
+    <span class="block h-1.5 w-full overflow-hidden rounded-full bg-sunken shadow-[inset_0_0_0_1px_oklch(0.24_0.02_160/0.06)]">
+        @if (Stock > 0)
+        {
+            <span class="block h-full rounded-full @FillClass" style="width:@Pct%"></span>
+        }
+    </span>
+    @if (Reorder > 0)
+    {
+        <span class="absolute top-0 h-3 w-0.5 -translate-x-1/2 rounded-full bg-ink/45" style="left:@Tick%"></span>
+    }
+</span>
+
+@code {
+    [Parameter, EditorRequired] public int Stock { get; set; }
+    [Parameter, EditorRequired] public int Reorder { get; set; }
+
+    /// <summary>"OK", "LOW" or "OUT". Sets the bar colour.</summary>
+    [Parameter] public string Status { get; set; } = "OK";
+
+    /// <summary>Grey bar, for archived rows.</summary>
+    [Parameter] public bool Muted { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    private double Max => Math.Max(1, Math.Max(Reorder * 2, Stock));
+    private string Pct => Num(Math.Max(Stock / Max * 100, 4));
+    private string Tick => Num(Reorder / Max * 100);
+
+    private string FillClass => Muted ? "bg-line-strong" : Status switch
+    {
+        "LOW" => "bg-low-dot",
+        "OUT" => "bg-out-dot",
+        _ => "bg-brand-500",
+    };
+
+    private static string Num(double v) => Math.Min(v, 100).ToString("0.#", CultureInfo.InvariantCulture);
+}

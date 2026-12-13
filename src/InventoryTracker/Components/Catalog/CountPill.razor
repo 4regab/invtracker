@@ -1,0 +1,17 @@
+@* Round count pill. A zero count is shown quieter. Unit is read out by screen readers, or shown after the number with ShowUnit. *@
+<span class="inline-flex min-w-7 justify-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap tabular-nums @(Count > 0 ? "bg-brand-50 text-brand-800" : "bg-sunken text-ink-soft")">
+    @Fmt.Number(Count)@if (Unit is not null)
+    {
+        <span class="@(ShowUnit ? "ml-1" : "sr-only")">@(ShowUnit && Count == 1 ? Unit.TrimEnd('s') : (ShowUnit ? Unit : " " + Unit))</span>
+    }
+</span>
+
+@code {
+    [Parameter, EditorRequired] public int Count { get; set; }
+
+    /// <summary>Plural unit, for example "products".</summary>
+    [Parameter] public string? Unit { get; set; }
+
+    /// <summary>Show the unit next to the number (singular when the count is 1).</summary>
+    [Parameter] public bool ShowUnit { get; set; }
+}

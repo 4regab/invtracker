@@ -1,14 +1,14 @@
 @if (Total > 0)
 {
     <nav class="flex flex-col items-center justify-between gap-3 border-t border-line px-4 py-3 sm:flex-row" aria-label="Pagination">
-        <p class="text-sm text-ink-soft tabular-nums">Showing @Fmt.Number(First)–@Fmt.Number(Last) of @Fmt.Number(Total)</p>
+        <p class="text-sm text-ink-soft tabular-nums">Showing <span class="font-medium text-ink">@Fmt.Number(First)–@Fmt.Number(Last)</span> of <span class="font-medium text-ink">@Fmt.Number(Total)</span></p>
         @if (PageCount > 1)
         {
             <div class="flex items-center gap-2">
                 <button type="button" class="btn btn-secondary btn-sm" disabled="@(Page <= 1)" @onclick="() => Go(Page - 1)">
                     <Icon Name="chevron-left" Class="size-4" />Previous
                 </button>
-                <span class="min-w-20 text-center text-sm text-ink-soft tabular-nums">Page @Page of @PageCount</span>
+                <span class="min-w-20 text-center text-sm text-ink-soft tabular-nums" aria-live="polite">Page @Page of @PageCount</span>
                 <button type="button" class="btn btn-secondary btn-sm" disabled="@(Page >= PageCount)" @onclick="() => Go(Page + 1)">
                     Next<Icon Name="chevron-right" Class="size-4" />
                 </button>

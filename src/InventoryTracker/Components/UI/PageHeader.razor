@@ -2,10 +2,18 @@
 
 <header class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between lg:mb-8">
     <div class="min-w-0">
-        <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl" tabindex="-1">@Title</h1>
+        @if (Breadcrumb is not null)
+        {
+            <nav aria-label="Breadcrumb" class="crumbs mb-2">@Breadcrumb</nav>
+        }
+        @if (!string.IsNullOrEmpty(Eyebrow))
+        {
+            <p class="eyebrow mb-1.5">@Eyebrow</p>
+        }
+        <h1 class="text-title" tabindex="-1">@Title</h1>
         @if (!string.IsNullOrEmpty(Description))
         {
-            <p class="mt-1 max-w-prose text-sm text-ink-soft sm:text-base">@Description</p>
+            <p class="mt-1.5 max-w-prose text-sm text-ink-soft sm:text-base">@Description</p>
         }
     </div>
     @if (Actions is not null)
@@ -17,6 +25,12 @@
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public string? Description { get; set; }
+
+    /// <summary>Small label above the title, for example the section name.</summary>
+    [Parameter] public string? Eyebrow { get; set; }
+
+    /// <summary>Links above the title, one element per level (for example &lt;a&gt; then &lt;span&gt;). Separators are drawn by CSS.</summary>
+    [Parameter] public RenderFragment? Breadcrumb { get; set; }
 
     /// <summary>Buttons shown at the right on wide screens and under the title on phones. One primary at most.</summary>
     [Parameter] public RenderFragment? Actions { get; set; }

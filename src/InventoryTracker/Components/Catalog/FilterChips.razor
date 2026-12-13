@@ -1,0 +1,30 @@
+@* Removable chips for the filters that are on, plus Clear all. Renders nothing when no filter is on. *@
+@if (Chips.Count > 0)
+{
+    <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Active filters">
+        @foreach (var chip in Chips)
+        {
+            <span @key="chip.Key" class="inline-flex max-w-full items-center gap-1.5 rounded-full bg-brand-50 pl-3 text-sm text-brand-800 shadow-[inset_0_0_0_1px_var(--color-brand-200)]">
+                <span class="shrink-0 text-brand-700">@chip.Group:</span>
+                <span class="min-w-0 truncate font-medium">@chip.Label</span>
+                <button type="button" class="grid size-10 shrink-0 place-items-center rounded-full text-brand-700 transition-colors duration-150 hover:bg-brand-100 hover:text-brand-900 lg:size-8"
+                        aria-label="@($"Remove filter {chip.Group}: {chip.Label}")" @onclick="() => OnRemove.InvokeAsync(chip.Key)">
+                    <Icon Name="x" Class="size-3.5" Stroke="2" />
+                </button>
+            </span>
+        }
+        @if (Chips.Count > 1)
+        {
+            <button type="button" class="btn btn-ghost btn-sm" @onclick="OnClearAll">Clear all</button>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<FilterChip> Chips { get; set; } = [];
+    [Parameter] public EventCallback<string> OnRemove { get; set; }
+    [Parameter] public EventCallback OnClearAll { get; set; }
+
+    /// <summary>Key tells the page which filter to clear when the chip is removed.</summary>
+    public sealed record FilterChip(string Key, string Group, string Label);
+}

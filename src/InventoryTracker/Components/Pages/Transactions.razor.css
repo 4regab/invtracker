@@ -1,0 +1,11 @@
+/* One short entrance for each day group when the list first appears. */
+.rise {
+    animation: rise 260ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+
+@keyframes rise {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+}

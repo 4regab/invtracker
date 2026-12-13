@@ -32,3 +32,23 @@ export function dispose() {
 export function scrollToOption(id) {
   document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
 }
+
+// Counts the "after" number from its old value to the new one. Blazor has already drawn the final value,
+// so skipping the animation (reduced motion, or nothing changed) leaves the right number on screen.
+const counting = new WeakMap();
+
+export function countTo(el, from, to) {
+  const node = el?.firstChild;
+  if (!node) return;
+  cancelAnimationFrame(counting.get(el));
+  if (from === to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const start = performance.now();
+  const duration = 260;
+  const show = (n) => { node.nodeValue = n.toLocaleString('en-PH'); };
+  const tick = (now) => {
+    const p = Math.min(1, (now - start) / duration);
+    show(Math.round(from + (to - from) * (1 - Math.pow(1 - p, 4))));
+    if (p < 1) counting.set(el, requestAnimationFrame(tick));
+  };
+  counting.set(el, requestAnimationFrame(tick));
+}

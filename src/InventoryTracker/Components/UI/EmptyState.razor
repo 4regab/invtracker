@@ -1,11 +1,30 @@
 <div class="flex flex-col items-center px-6 py-12 text-center sm:py-16">
-    <span class="mb-4 grid size-12 place-items-center rounded-full bg-sunken text-ink-soft">
-        <Icon Name="@IconName" Class="size-6" />
-    </span>
-    <h2 class="text-base font-semibold">@Title</h2>
+    @if (Illustration is not null)
+    {
+        <div class="mb-5">@Illustration</div>
+    }
+    else
+    {
+        @* Default illustration: three ledger rows with the icon sitting on the middle one. *@
+        <div class="relative mb-5 h-28 w-48" aria-hidden="true">
+            <svg viewBox="0 0 192 112" fill="none" class="absolute inset-0 size-full">
+                <rect x="22" y="6" width="148" height="26" rx="8" class="fill-surface stroke-line" opacity="0.55" />
+                <rect x="34" y="16" width="26" height="6" rx="3" class="fill-line" opacity="0.7" />
+                <rect x="118" y="16" width="40" height="6" rx="3" class="fill-line" opacity="0.7" />
+                <rect x="22" y="80" width="148" height="26" rx="8" class="fill-surface stroke-line" opacity="0.55" />
+                <rect x="34" y="90" width="38" height="6" rx="3" class="fill-line" opacity="0.7" />
+                <rect x="122" y="90" width="36" height="6" rx="3" class="fill-line" opacity="0.7" />
+                <rect x="8" y="26" width="176" height="60" rx="12" class="fill-surface stroke-line-strong" stroke-dasharray="3 4" />
+            </svg>
+            <span class="absolute top-1/2 left-1/2 grid size-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-brand-50 text-brand-700 shadow-[inset_0_0_0_1px_oklch(0.44_0.095_160/0.14)]">
+                <Icon Name="@IconName" Class="size-6" />
+            </span>
+        </div>
+    }
+    <h2 class="text-heading">@Title</h2>
     @if (!string.IsNullOrEmpty(Description))
     {
-        <p class="mt-1 max-w-sm text-sm text-ink-soft">@Description</p>
+        <p class="mt-1.5 max-w-sm text-sm text-ink-soft">@Description</p>
     }
     @if (ChildContent is not null)
     {
@@ -17,6 +36,9 @@
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public string? Description { get; set; }
     [Parameter] public string IconName { get; set; } = "inbox";
+
+    /// <summary>Replaces the default illustration. Keep it under about 112px tall.</summary>
+    [Parameter] public RenderFragment? Illustration { get; set; }
 
     /// <summary>The next step, usually one button.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }

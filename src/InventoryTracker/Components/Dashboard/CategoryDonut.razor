@@ -1,0 +1,87 @@
+@using System.Globalization
+
+@* Value by category: ring chart plus a legend with peso value and share. The six biggest categories get their own colour, the rest are grouped as "Other". *@
+@if (Slices.Count == 0)
+{
+    <p class="p-5 text-sm text-ink-soft">No stock on hand yet.</p>
+}
+else
+{
+    var offset = 25.0;
+    <div class="@@container p-4 sm:p-5">
+        <div class="flex flex-col items-center gap-5 @@md:flex-row @@md:items-center @@md:gap-6">
+            <div class="relative size-40 shrink-0">
+                <svg viewBox="0 0 42 42" class="size-full" aria-hidden="true" focusable="false">
+                    <circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--color-sunken)" stroke-width="5.5" />
+                    @foreach (var s in Slices)
+                    {
+                        var len = Math.Max(s.Percent - (Slices.Count > 1 ? 0.8 : 0), 0.3);
+                        <circle cx="21" cy="21" r="15.9155" fill="none" stroke="@s.Color" stroke-width="5.5"
+                                stroke-dasharray="@F(len) @F(100 - len)" stroke-dashoffset="@F(offset)">
+                            <title>@s.Name: @Fmt.PesoWhole(s.Value), @Pct(s.Percent)</title>
+                        </circle>
+                        offset -= s.Percent;
+                    }
+                </svg>
+                <div class="absolute inset-0 grid place-content-center px-8 text-center">
+                    <span class="text-xs font-medium text-ink-soft">Total</span>
+                    <span class="font-display text-base font-semibold tracking-tight [overflow-wrap:anywhere]">@Fmt.PesoWhole(Total)</span>
+                </div>
+            </div>
+
+            <ul class="w-full min-w-0 flex-1 space-y-2.5">
+                @foreach (var s in Slices)
+                {
+                    <li class="flex items-center gap-2.5 text-sm">
+                        <span class="size-2.5 shrink-0 rounded-sm" style="background:@s.Color" aria-hidden="true"></span>
+                        <span class="min-w-0 flex-1 truncate" title="@s.Name">@s.Name</span>
+                        <span class="shrink-0 tabular-nums text-ink-soft">@Fmt.PesoWhole(s.Value)</span>
+                        <span class="w-11 shrink-0 text-right font-medium tabular-nums">@Pct(s.Percent)</span>
+                    </li>
+                }
+            </ul>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<CategoryValue> Items { get; set; } = [];
+
+    private sealed record Slice(string Name, decimal Value, double Percent, string Color);
+
+    private const int Named = 6;
+
+    // Muted, distinguishable hues that sit with the green ledger palette. Red and amber stay reserved for stock status.
+    private static readonly string[] Palette =
+    [
+        "oklch(0.46 0.09 160)", "oklch(0.62 0.09 215)", "oklch(0.74 0.1 90)",
+        "oklch(0.55 0.1 255)", "oklch(0.7 0.07 150)", "oklch(0.62 0.08 55)",
+    ];
+    private const string OtherColor = "oklch(0.72 0.012 95)";
+
+    private decimal Total => Items.Where(c => c.StockValue > 0).Sum(c => c.StockValue);
+
+    private List<Slice> Slices
+    {
+        get
+        {
+            var rows = Items.Where(c => c.StockValue > 0).OrderByDescending(c => c.StockValue).ToList();
+            var total = rows.Sum(c => c.StockValue);
+            if (total <= 0) return [];
+            var list = new List<Slice>();
+            var head = rows.Count > Named + 1 ? Named : rows.Count;
+            for (var i = 0; i < head; i++)
+                list.Add(new Slice(rows[i].CategoryName, rows[i].StockValue, (double)(rows[i].StockValue / total * 100), Palette[i]));
+            if (rows.Count > head)
+            {
+                var rest = rows.Skip(head).Sum(c => c.StockValue);
+                list.Add(new Slice($"Other ({rows.Count - head})", rest, (double)(rest / total * 100), OtherColor));
+            }
+            return list;
+        }
+    }
+
+    private static string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private static string Pct(double p) => p < 1 ? "<1%" : Math.Round(p).ToString("0", CultureInfo.InvariantCulture) + "%";
+}

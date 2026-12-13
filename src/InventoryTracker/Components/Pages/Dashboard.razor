@@ -1,21 +1,38 @@
 @page "/"
 @attribute [Authorize]
 @implements IDisposable
+@using InventoryTracker.Components.Dashboard
 @inject DashboardRepository Dash
 @inject StockRepository Stock
 @inject StockMovementLauncher Launcher
 @inject ToastService Toasts
 
-<PageHeader Title="Dashboard" Description="@($"Stock position on {Fmt.Date(DateTime.Now)}")">
-    <Actions>
+<PageTitle>Dashboard · Inventory Tracker</PageTitle>
+
+<header class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between lg:mb-8">
+    <div class="min-w-0">
+        <p class="eyebrow">@DateTime.Now.ToString("dddd, d MMMM yyyy", Fmt.Ph)</p>
+        <h1 class="mt-1.5 text-2xl font-semibold tracking-tight sm:text-3xl" tabindex="-1">@Greeting</h1>
+        <p class="mt-1 text-sm text-ink-soft sm:text-base">
+            @if (Data is null)
+            {
+                <span>Here is your stock position.</span>
+            }
+            else
+            {
+                <span>@Fmt.Number(Data.Summary.MovementsLast7Days) @(Data.Summary.MovementsLast7Days == 1 ? "movement" : "movements") recorded in the last 7 days.</span>
+            }
+        </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
         <button type="button" class="btn btn-secondary" @onclick="@(() => Launcher.Open(null, "IN"))">
             <Icon Name="arrow-down-to-line" Class="size-4" Stroke="2" />Stock in
         </button>
         <button type="button" class="btn btn-secondary" @onclick="@(() => Launcher.Open(null, "OUT"))">
             <Icon Name="arrow-up-from-line" Class="size-4" Stroke="2" />Stock out
         </button>
-    </Actions>
-</PageHeader>
+    </div>
+</header>
 
 @if (loadError is not null)
 {
@@ -25,174 +42,165 @@
         </EmptyState>
     </div>
 }
-else if (Data is null)
-{
-    <div class="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-line shadow-card md:grid-cols-4 2xl:grid-cols-6" aria-busy="true">
-        @for (var i = 0; i < 5; i++)
-        {
-            <div class="@(i == 0 ? "col-span-2 md:col-span-4 2xl:col-span-2" : "") bg-surface px-4 py-5 sm:px-5">
-                <Skeleton Class="h-3 w-20" />
-                <Skeleton Class="mt-3 h-8 w-28" />
-            </div>
-        }
-    </div>
-    <div class="mt-8 grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-8" aria-hidden="true">
-        <div class="card space-y-4 p-5"><Skeleton Class="h-5 w-40" /><Skeleton Class="h-16" /><Skeleton Class="h-16" /><Skeleton Class="h-16" /></div>
-        <div class="card space-y-4 p-5"><Skeleton Class="h-5 w-40" /><Skeleton Class="h-10" /><Skeleton Class="h-10" /><Skeleton Class="h-10" /></div>
-    </div>
-}
 else
 {
-    var s = Data.Summary;
+    var s = Data?.Summary;
 
-    @* Ledger band: one surface, hairline dividers. Each cell is a column so the numbers sit on one line even when a label wraps.
-       The band clips only its rounded corners: values wrap inside their cell and are never cut off. *@
-    <section aria-label="Summary">
-        <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-line shadow-card md:grid-cols-4 2xl:grid-cols-6">
-            <div class="col-span-2 flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5 md:col-span-4 2xl:col-span-2">
-                <dt class="eyebrow">Inventory value</dt>
-                <dd class="mt-auto pt-1.5 font-display text-3xl font-semibold tracking-tight [overflow-wrap:anywhere] xl:text-4xl">@Fmt.PesoWhole(s.TotalInventoryValue)</dd>
-            </div>
-            <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5">
-                <dt class="eyebrow leading-tight">Active products</dt>
-                <dd class="mt-auto pt-1.5 font-display text-2xl font-semibold [overflow-wrap:anywhere] xl:text-3xl">@Fmt.Number(s.TotalActiveProducts)</dd>
-            </div>
-            <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5">
-                <dt class="eyebrow leading-tight">Units in stock</dt>
-                <dd class="mt-auto pt-1.5 font-display text-2xl font-semibold [overflow-wrap:anywhere] xl:text-3xl">@Fmt.Number(s.TotalStockUnits)</dd>
-            </div>
-            <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5">
-                <dt class="eyebrow leading-tight">Needs reorder</dt>
-                <dd class="mt-auto pt-1.5 font-display text-2xl font-semibold [overflow-wrap:anywhere] xl:text-3xl @(s.LowStockCount > 0 ? "text-low-ink" : "")">@Fmt.Number(s.LowStockCount)</dd>
-            </div>
-            <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5">
-                <dt class="eyebrow leading-tight">Out of stock</dt>
-                <dd class="mt-auto pt-1.5 font-display text-2xl font-semibold [overflow-wrap:anywhere] xl:text-3xl @(s.OutOfStockCount > 0 ? "text-out-ink" : "")">@Fmt.Number(s.OutOfStockCount)</dd>
-            </div>
+    @* KPI band: one surface with hairline dividers. Cells never clip; long numbers wrap inside their cell. *@
+    <section aria-label="Summary" class="@Enter" style="animation-delay:0ms">
+        <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-line shadow-card md:grid-cols-4 xl:grid-cols-6" aria-busy="@(Data is null ? "true" : "false")">
+            @if (s is null)
+            {
+                @for (var i = 0; i < 5; i++)
+                {
+                    <div class="@(i == 0 ? "col-span-2 md:col-span-4 xl:col-span-2" : "") bg-surface px-4 py-4 sm:px-5 sm:py-5" aria-hidden="true">
+                        <Skeleton Class="h-6 w-28" />
+                        <Skeleton Class="@(i == 0 ? "mt-3 h-10 w-44" : "mt-3 h-8 w-20")" />
+                        <Skeleton Class="mt-2 h-3 w-32" />
+                    </div>
+                }
+            }
+            else
+            {
+                <KpiStat Hero="true" Class="col-span-2 md:col-span-4 xl:col-span-2" IconName="tags" Label="Inventory value"
+                         Value="@Fmt.PesoWhole(s.TotalInventoryValue)" Context="@ValueContext(s)" />
+                <KpiStat IconName="package" Label="Active products" Value="@Fmt.Number(s.TotalActiveProducts)"
+                         Context="@(Data!.Categories.Count == 1 ? "In 1 category" : $"Across {Fmt.Number(Data.Categories.Count)} categories")" />
+                <KpiStat IconName="inbox" Label="Units in stock" Value="@Fmt.Number(s.TotalStockUnits)" Context="@NetContext()" />
+                <KpiStat IconName="alert-triangle" Label="Needs reorder" Value="@Fmt.Number(s.LowStockCount)"
+                         Tone="@(s.LowStockCount > 0 ? "low" : "")" Tint="@(s.LowStockCount > 0)" Context="@ReorderContext(s)" />
+                <KpiStat IconName="circle-x" Label="Out of stock" Value="@Fmt.Number(s.OutOfStockCount)"
+                         Tone="@(s.OutOfStockCount > 0 ? "out" : "")" Tint="@(s.OutOfStockCount > 0)" Context="@OutContext(s)" />
+            }
         </dl>
     </section>
 
-    <div class="mt-8 grid gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div class="min-w-0 space-y-8">
-            <section aria-labelledby="reorder-heading">
-                <div class="mb-3 flex items-center justify-between gap-3">
-                    <h2 id="reorder-heading" class="font-display text-lg font-semibold tracking-tight">Needs reorder</h2>
-                    @if (Data.Reorder.Count > ReorderShown)
-                    {
-                        <a href="/alerts" class="btn btn-ghost btn-sm">View all @Data.Reorder.Count<Icon Name="chevron-right" Class="size-4" /></a>
-                    }
+    <div class="mt-6 grid gap-6 lg:mt-8 lg:gap-8 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div class="min-w-0 space-y-6 lg:space-y-8">
+            <section aria-labelledby="flow-heading" class="card overflow-hidden @Enter" style="animation-delay:60ms">
+                <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-5">
+                    <div class="min-w-0">
+                        <h2 id="flow-heading" class="font-display text-base font-semibold tracking-tight">Stock flow</h2>
+                        <p class="text-xs text-ink-soft">Units in and out per day, last 14 days</p>
+                    </div>
                 </div>
-                <div class="card overflow-hidden">
-                    @if (Data.Reorder.Count == 0)
-                    {
-                        <EmptyState Title="Nothing to reorder" Description="Every active product is above its reorder level." IconName="circle-check" />
-                    }
-                    else
-                    {
-                        <ul class="divide-y divide-line">
-                            @foreach (var a in Data.Reorder.Take(ReorderShown))
+                @if (Data is null)
+                {
+                    <div class="p-4 sm:p-5" aria-hidden="true">
+                        <div class="flex gap-8"><div><Skeleton Class="h-4 w-16" /><Skeleton Class="mt-2 h-7 w-24" /></div><div><Skeleton Class="h-4 w-16" /><Skeleton Class="mt-2 h-7 w-24" /></div></div>
+                        <div class="mt-4 flex h-[13.5rem] items-end gap-2 border-b border-line pb-7 pl-9 sm:h-60 sm:gap-3">
+                            @foreach (var h in SkeletonBars)
                             {
-                                <li class="px-4 py-4 sm:px-5" @key="a.ProductId">
-                                    <div class="flex items-start justify-between gap-3">
-                                        <div class="min-w-0">
-                                            <p class="font-medium break-words">@a.ProductName</p>
-                                            <p class="mt-0.5 text-sm text-ink-soft"><span class="sku">@a.SKU</span> <span class="inline-block max-w-full align-top"><span aria-hidden="true">· </span>@a.CategoryName</span></p>
-                                        </div>
-                                        <StockStatusBadge Status="@a.StockStatus" />
-                                    </div>
-                                    <p class="mt-2 text-sm tabular-nums">
-                                        <span class="font-medium">@Fmt.Number(a.CurrentStock)</span> on hand, reorder at @Fmt.Number(a.ReorderLevel).
-                                        <span class="font-medium @(a.StockStatus == "OUT" ? "text-out-ink" : "text-low-ink")">Short by @Fmt.Number(a.ShortBy).</span>
-                                    </p>
-                                    <div class="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 max-sm:grid-cols-1">
-                                        <div class="min-w-0 text-sm text-ink-soft">
-                                            @if (a.SupplierName is null)
-                                            {
-                                                <span>No supplier set</span>
-                                            }
-                                            else
-                                            {
-                                                <p class="font-medium break-words text-ink">@a.SupplierName</p>
-                                                <ContactLinks Phone="@a.SupplierPhone" Email="@a.SupplierEmail" Class="mt-0.5" />
-                                            }
-                                        </div>
-                                        <button type="button" class="btn btn-secondary btn-sm max-sm:w-full" @onclick="@(() => Launcher.Open(a.ProductId, "IN"))">
-                                            <Icon Name="arrow-down-to-line" Class="size-4" Stroke="2" />Stock in
-                                        </button>
-                                    </div>
-                                </li>
+                                <div class="flex h-full flex-1 items-end gap-0.5"><div class="skeleton w-full" style="height:@(h)%"></div><div class="skeleton w-full" style="height:@(h * 6 / 10)%"></div></div>
                             }
-                        </ul>
+                        </div>
+                        <Skeleton Class="mt-3 h-3 w-48" />
+                    </div>
+                }
+                else
+                {
+                    <StockFlowChart Days="Data.Flow" />
+                }
+            </section>
+
+            <section aria-labelledby="reorder-heading" class="card overflow-hidden @Enter" style="animation-delay:120ms">
+                <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+                    <div class="flex min-w-0 items-center gap-2.5">
+                        <h2 id="reorder-heading" class="font-display text-base font-semibold tracking-tight">Needs reorder</h2>
+                        @if (Data is not null && Data.Reorder.Count > 0)
+                        {
+                            <span class="badge badge-low tabular-nums">@Fmt.Number(Data.Reorder.Count)</span>
+                        }
+                    </div>
+                    @if (Data is not null && Data.Reorder.Count > ReorderShown)
+                    {
+                        <a href="/alerts" class="btn btn-ghost btn-sm -mr-2 shrink-0">View all<span class="sr-only"> @Data.Reorder.Count products to reorder</span><Icon Name="chevron-right" Class="size-4" /></a>
                     }
                 </div>
+                @if (Data is null)
+                {
+                    <ul class="divide-y divide-line" aria-hidden="true">
+                        @for (var i = 0; i < 3; i++)
+                        {
+                            <li class="px-4 py-4 sm:px-5">
+                                <div class="flex justify-between gap-3"><div><Skeleton Class="h-5 w-48" /><Skeleton Class="mt-2 h-4 w-32" /></div><Skeleton Class="h-6 w-24 rounded-full" /></div>
+                                <Skeleton Class="mt-3 h-1.5 w-full rounded-full" />
+                                <Skeleton Class="mt-2 h-3 w-full" />
+                                <div class="mt-3 flex items-center justify-between gap-4"><div><Skeleton Class="h-4 w-36" /><Skeleton Class="mt-2 h-4 w-48" /></div><Skeleton Class="h-10 w-28 max-sm:hidden" /></div>
+                            </li>
+                        }
+                    </ul>
+                }
+                else if (Data.Reorder.Count == 0)
+                {
+                    <EmptyState Title="Nothing to reorder" Description="Every active product is above its reorder level." IconName="circle-check" />
+                }
+                else
+                {
+                    <ReorderList Items="Data.Reorder" Shown="ReorderShown" />
+                }
             </section>
         </div>
 
-        <div class="min-w-0 space-y-8">
-            <section class="min-w-0" aria-labelledby="recent-heading">
-                <div class="mb-3 flex items-center justify-between gap-2">
-                    <h2 id="recent-heading" class="min-w-0 font-display text-lg font-semibold tracking-tight whitespace-nowrap">Recent movements</h2>
+        <div class="grid min-w-0 content-start gap-6 lg:grid-cols-2 lg:gap-8 xl:grid-cols-1 xl:items-start">
+            <section aria-labelledby="recent-heading" class="card min-w-0 overflow-hidden @Enter" style="animation-delay:180ms">
+                <div class="flex items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
+                    <h2 id="recent-heading" class="min-w-0 font-display text-base font-semibold tracking-tight whitespace-nowrap">Recent movements</h2>
                     <a href="/transactions" class="btn btn-ghost btn-sm -mr-2 shrink-0">View all<span class="sr-only"> movements</span><Icon Name="chevron-right" Class="size-4" /></a>
                 </div>
-                <div class="card overflow-hidden">
-                    @if (Data.Recent.Count == 0)
-                    {
-                        <EmptyState Title="No movements yet" Description="Record the first stock in or stock out to start the ledger.">
-                            <button type="button" class="btn btn-primary" @onclick="@(() => Launcher.Open())">Record movement</button>
-                        </EmptyState>
-                    }
-                    else
-                    {
-                        <ul class="divide-y divide-line">
-                            @foreach (var t in Data.Recent)
-                            {
-                                <li class="flex items-start gap-3 px-4 py-3 sm:px-5" @key="t.TransactionId">
-                                    <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full @MovementTone(t.ChangeType)">
-                                        <Icon Name="@MovementIcon(t.ChangeType)" Class="size-4" Stroke="2" />
-                                    </span>
-                                    <div class="min-w-0 flex-1">
-                                        <p class="line-clamp-2 text-sm font-medium break-words" title="@t.ProductName">@t.ProductName</p>
-                                        <p class="line-clamp-2 text-xs break-words text-ink-soft" title="@($"{Fmt.ChangeTypeLabel(t.ChangeType)} · {t.LocationName} · {t.AdminName}")">@Fmt.ChangeTypeLabel(t.ChangeType) · @t.LocationName · @t.AdminName</p>
-                                        <p class="text-xs text-ink-soft"><time datetime="@t.CreatedAt.ToString("s")" title="@Fmt.Stamp(t.CreatedAt)">@Fmt.Ago(t.CreatedAt)</time></p>
-                                    </div>
-                                    <p class="shrink-0 font-mono text-sm font-medium tabular-nums @(MovementTone(t.ChangeType).Split(' ')[1])">@Fmt.Signed(t.SignedQuantity)</p>
-                                </li>
-                            }
-                        </ul>
-                    }
-                </div>
+                @if (Data is null)
+                {
+                    <ol class="space-y-5 px-4 py-4 sm:px-5 sm:py-5" aria-hidden="true">
+                        @for (var i = 0; i < 6; i++)
+                        {
+                            <li class="flex items-start gap-3">
+                                <Skeleton Class="size-8 shrink-0 rounded-full" />
+                                <div class="min-w-0 flex-1"><Skeleton Class="h-4 w-3/4" /><Skeleton Class="mt-2 h-3 w-1/2" /><Skeleton Class="mt-2 h-3 w-2/3" /></div>
+                                <Skeleton Class="h-4 w-10" />
+                            </li>
+                        }
+                    </ol>
+                }
+                else if (Data.Recent.Count == 0)
+                {
+                    <EmptyState Title="No movements yet" Description="Record the first stock in or stock out to start the ledger.">
+                        <button type="button" class="btn btn-primary" @onclick="@(() => Launcher.Open())">Record movement</button>
+                    </EmptyState>
+                }
+                else
+                {
+                    <MovementTimeline Items="Data.Recent" />
+                }
             </section>
 
-            <section aria-labelledby="category-heading">
-                <h2 id="category-heading" class="mb-3 font-display text-lg font-semibold tracking-tight">Value by category</h2>
-                <div class="card p-4 sm:p-5">
-                    @if (Data.Categories.Count == 0)
-                    {
-                        <p class="text-sm text-ink-soft">No stock on hand yet.</p>
-                    }
-                    else
-                    {
-                        <ul class="space-y-4">
-                            @foreach (var c in Data.Categories)
-                            {
-                                <li @key="c.CategoryId">
-                                    <div class="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
-                                        <span class="min-w-0 truncate font-medium">@c.CategoryName</span>
-                                        <span class="shrink-0 tabular-nums text-ink-soft">@Fmt.PesoWhole(c.StockValue)</span>
-                                    </div>
-                                    <progress class="bar" value="@Percent(c)" max="100" aria-label="@($"{c.CategoryName}: {Fmt.PesoWhole(c.StockValue)}")"></progress>
-                                </li>
-                            }
-                        </ul>
-                    }
+            <section aria-labelledby="category-heading" class="card flex min-w-0 flex-col overflow-hidden @Enter" style="animation-delay:240ms">
+                <div class="border-b border-line px-4 py-3.5 sm:px-5">
+                    <h2 id="category-heading" class="font-display text-base font-semibold tracking-tight">Value by category</h2>
                 </div>
+                @if (Data is null)
+                {
+                    <div class="flex flex-col items-center gap-5 p-4 sm:p-5" aria-hidden="true">
+                        <Skeleton Class="size-40 shrink-0 rounded-full" />
+                        <div class="w-full space-y-3.5"><Skeleton Class="h-4" /><Skeleton Class="h-4" /><Skeleton Class="h-4" /><Skeleton Class="h-4" /></div>
+                    </div>
+                }
+                else
+                {
+                    <div class="flex flex-1 flex-col justify-center"><CategoryDonut Items="Data.Categories" /></div>
+                }
             </section>
         </div>
     </div>
 }
 
 @code {
-    private const int ReorderShown = 6;
+    private const int ReorderShown = 4;
+    private const int RecentShown = 9;
+
+    // One short fade-in per section on first load. Opacity only, and the global reduced-motion rule shortens it.
+    private const string Enter = "[animation:fade-in_380ms_var(--ease-out-quart)_both]";
+
+    private static readonly int[] SkeletonBars = [30, 55, 40, 70, 45, 85, 60, 35, 75, 50, 65, 40, 80, 55];
 
     public sealed class DashboardData
     {
@@ -200,16 +208,35 @@ else
         public List<LowStockAlert> Reorder { get; set; } = [];
         public List<TransactionRow> Recent { get; set; } = [];
         public List<CategoryValue> Categories { get; set; } = [];
+        public List<FlowDay> Flow { get; set; } = [];
     }
 
     // Carried from the server-rendered page to the live page so the data is not loaded twice.
     [PersistentState] public DashboardData? Data { get; set; }
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
     private string? loadError;
+    private string firstName = "";
+
+    private string Greeting
+    {
+        get
+        {
+            var h = DateTime.Now.Hour;
+            var part = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+            return firstName.Length > 0 ? $"{part}, {firstName}" : part;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
         Launcher.Recorded += OnRecorded;
+        if (AuthState is not null)
+        {
+            var name = (await AuthState).User.Identity?.Name ?? "";
+            firstName = name.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        }
         try
         {
             Data ??= await LoadAsync();
@@ -224,15 +251,19 @@ else
     {
         var summary = Dash.GetSummaryAsync();
         var low = Stock.GetLowStockAsync();
-        var recent = Dash.GetRecentMovementsAsync(8);
+        var recent = Dash.GetRecentMovementsAsync(RecentShown);
         var categories = Dash.GetValueByCategoryAsync();
-        await Task.WhenAll(summary, low, recent, categories);
+        // The 14-day chart is built here from the ledger, because no procedure returns daily totals.
+        // ponytail: reads every row of the last 14 days. Fine for a small store; add a daily-totals procedure if this grows past a few thousand rows.
+        var ledger = Stock.ListTransactionsAsync(new TransactionFilter(From: DateOnly.FromDateTime(FlowDay.FirstDay)));
+        await Task.WhenAll(summary, low, recent, categories, ledger);
         return new DashboardData
         {
             Summary = summary.Result,
             Reorder = [.. low.Result],
             Recent = [.. recent.Result],
             Categories = [.. categories.Result],
+            Flow = FlowDay.Build(ledger.Result),
         };
     }
 
@@ -272,27 +303,27 @@ else
         }
     }
 
-    private int Percent(CategoryValue c)
+    private static string ValueContext(DashboardSummary s) =>
+        s.TotalStockUnits > 0 ? $"Average {Fmt.Peso(s.TotalInventoryValue / s.TotalStockUnits)} per unit" : "No stock on hand";
+
+    // Net units over the last 7 calendar days (today included), from the same rows as the chart.
+    private string NetContext()
     {
-        var max = Data!.Categories.Max(x => x.StockValue);
-        if (max <= 0 || c.StockValue <= 0) return 0;
-        return Math.Max(1, (int)Math.Round(c.StockValue / max * 100));
+        var week = Data!.Flow.TakeLast(7).ToList();
+        if (week.Count == 0 || week.All(d => d.StockIn == 0 && d.StockOut == 0 && d.Adjusted == 0)) return "No movements in the last 7 days";
+        var net = week.Sum(d => d.Net);
+        return net == 0 ? "No net change in 7 days" : $"{Fmt.Signed(net)} units net in 7 days";
     }
 
-    // "background text-colour" pair; the second class is reused for the quantity text.
-    private static string MovementTone(string changeType) => changeType switch
+    private static string ReorderContext(DashboardSummary s)
     {
-        "IN" => "bg-in-bg text-in-ink",
-        "OUT" => "bg-out-bg text-out-ink",
-        _ => "bg-adj-bg text-adj-ink",
-    };
+        if (s.LowStockCount == 0) return "Everything is above reorder level";
+        var low = s.LowStockCount - s.OutOfStockCount;
+        return s.OutOfStockCount == 0 ? $"{Fmt.Number(low)} running low" : $"{Fmt.Number(low)} low, {Fmt.Number(s.OutOfStockCount)} out";
+    }
 
-    private static string MovementIcon(string changeType) => changeType switch
-    {
-        "IN" => "arrow-down-to-line",
-        "OUT" => "arrow-up-from-line",
-        _ => "sliders",
-    };
+    private static string OutContext(DashboardSummary s) =>
+        s.OutOfStockCount == 0 ? "Every product has stock" : $"of {Fmt.Number(s.TotalActiveProducts)} active products";
 
     public void Dispose() => Launcher.Recorded -= OnRecorded;
 }

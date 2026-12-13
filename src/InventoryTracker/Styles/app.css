@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* Inventory Tracker: "stockroom ledger".
-   Warm paper neutrals, one ledger-green brand colour, amber and brick for stock status.
+   Green-tinted paper neutrals, one deep ledger-green brand colour, amber and brick for stock status.
    Build with `npm run css` (output: wwwroot/app.css, committed). */
 
 @theme static {
@@ -9,26 +9,60 @@
   --font-display: "Schibsted Grotesk", "Public Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 
-  /* Paper neutrals, tinted toward the brand hue (no pure black or white) */
-  --color-paper: oklch(0.972 0.009 95);
-  --color-surface: oklch(0.992 0.005 95);
-  --color-sunken: oklch(0.945 0.011 95);
-  --color-line: oklch(0.905 0.012 95);
-  --color-line-strong: oklch(0.8 0.015 95);
-  --color-ink: oklch(0.24 0.02 160);
-  --color-ink-soft: oklch(0.44 0.02 155);
-  --color-ink-faint: oklch(0.51 0.02 150);
+  /* Type scale. Display sizes are fluid; body sizes stay on the Tailwind scale. */
+  --text-display: clamp(2.25rem, 1.45rem + 3vw, 3.5rem);
+  --text-display--line-height: 1.04;
+  --text-display--letter-spacing: -0.03em;
+  --text-display--font-weight: 600;
+  --text-title: clamp(1.5rem, 1.3rem + 0.9vw, 1.875rem);
+  --text-title--line-height: 1.15;
+  --text-title--letter-spacing: -0.02em;
+  --text-title--font-weight: 600;
+  --text-heading: 1.125rem;
+  --text-heading--line-height: 1.35;
+  --text-heading--letter-spacing: -0.01em;
+  --text-heading--font-weight: 600;
+  --text-metric: clamp(1.5rem, 1.2rem + 1.2vw, 2rem);
+  --text-metric--line-height: 1.1;
+  --text-metric--letter-spacing: -0.02em;
+  --text-metric--font-weight: 600;
 
-  /* Ledger green */
-  --color-brand-50: oklch(0.96 0.025 160);
-  --color-brand-100: oklch(0.92 0.045 160);
-  --color-brand-200: oklch(0.85 0.07 160);
-  --color-brand-300: oklch(0.76 0.09 160);
-  --color-brand-500: oklch(0.56 0.1 160);
-  --color-brand-600: oklch(0.46 0.09 160);
-  --color-brand-700: oklch(0.4 0.08 160);
-  --color-brand-800: oklch(0.32 0.065 160);
-  --color-brand-900: oklch(0.25 0.05 160);
+  /* Surfaces: paper under, white-ish surface on top, sunken for wells. All tinted toward the brand green. */
+  --color-paper: oklch(0.972 0.007 150);
+  --color-surface: oklch(0.996 0.003 150);
+  --color-sunken: oklch(0.948 0.009 150);
+  --color-sidebar: oklch(0.958 0.008 150);
+  --color-line: oklch(0.912 0.01 152);
+  --color-line-strong: oklch(0.815 0.014 155);
+  --color-ink: oklch(0.235 0.022 160);
+  --color-ink-soft: oklch(0.43 0.02 158);
+  --color-ink-faint: oklch(0.5 0.02 155);
+
+  /* Full neutral ramp for anything that needs an in-between grey */
+  --color-neutral-50: oklch(0.985 0.004 150);
+  --color-neutral-100: oklch(0.965 0.007 150);
+  --color-neutral-200: oklch(0.93 0.01 152);
+  --color-neutral-300: oklch(0.88 0.012 153);
+  --color-neutral-400: oklch(0.74 0.016 155);
+  --color-neutral-500: oklch(0.6 0.02 156);
+  --color-neutral-600: oklch(0.5 0.02 157);
+  --color-neutral-700: oklch(0.4 0.02 158);
+  --color-neutral-800: oklch(0.3 0.022 159);
+  --color-neutral-900: oklch(0.235 0.022 160);
+  --color-neutral-950: oklch(0.17 0.02 160);
+
+  /* Ledger green, a notch deeper than before */
+  --color-brand-50: oklch(0.965 0.022 160);
+  --color-brand-100: oklch(0.93 0.042 160);
+  --color-brand-200: oklch(0.87 0.07 160);
+  --color-brand-300: oklch(0.79 0.095 160);
+  --color-brand-400: oklch(0.68 0.11 160);
+  --color-brand-500: oklch(0.56 0.105 160);
+  --color-brand-600: oklch(0.44 0.095 160);
+  --color-brand-700: oklch(0.38 0.085 160);
+  --color-brand-800: oklch(0.31 0.07 160);
+  --color-brand-900: oklch(0.25 0.055 160);
+  --color-brand-950: oklch(0.2 0.045 160);
 
   /* Status */
   --color-low-bg: oklch(0.95 0.07 88);
@@ -44,24 +78,35 @@
   --color-danger: oklch(0.5 0.18 28);
   --color-danger-hover: oklch(0.44 0.17 28);
 
+  /* Radius scale. A card (14) around a control (8) with 6px between them stays concentric. */
+  --radius-chip: 0.375rem;
   --radius-control: 0.5rem;
-  --radius-card: 0.75rem;
-  --radius-sheet: 1rem;
+  --radius-card: 0.875rem;
+  --radius-sheet: 1.25rem;
 
-  /* Layered transparent shadows give depth; hairline borders are kept for structure */
-  --shadow-ring: 0 0 0 1px oklch(0.24 0.02 160 / 0.1), 0 1px 1px oklch(0.24 0.02 160 / 0.04);
-  --shadow-card: 0 0 0 1px oklch(0.24 0.02 160 / 0.07), 0 1px 2px oklch(0.24 0.02 160 / 0.05), 0 4px 12px -6px oklch(0.24 0.02 160 / 0.08);
-  --shadow-sheet: 0 0 0 1px oklch(0.24 0.02 160 / 0.06), 0 -8px 32px oklch(0.24 0.02 160 / 0.14);
-  --shadow-pop: 0 0 0 1px oklch(0.24 0.02 160 / 0.08), 0 8px 24px -4px oklch(0.24 0.02 160 / 0.18);
+  /* Shadows: a 1px hairline ring plus soft layers, all tinted with the ink colour. */
+  --shadow-xs: 0 0 0 1px oklch(0.24 0.02 160 / 0.06), 0 1px 1px oklch(0.24 0.02 160 / 0.04);
+  --shadow-sm: 0 0 0 1px oklch(0.24 0.02 160 / 0.06), 0 1px 2px oklch(0.24 0.02 160 / 0.05), 0 2px 4px -2px oklch(0.24 0.02 160 / 0.05);
+  --shadow-md: 0 0 0 1px oklch(0.24 0.02 160 / 0.06), 0 1px 2px oklch(0.24 0.02 160 / 0.04), 0 4px 8px -2px oklch(0.24 0.02 160 / 0.07), 0 12px 24px -8px oklch(0.24 0.02 160 / 0.08);
+  --shadow-lg: 0 0 0 1px oklch(0.24 0.02 160 / 0.06), 0 2px 4px oklch(0.24 0.02 160 / 0.04), 0 8px 16px -4px oklch(0.24 0.02 160 / 0.1), 0 24px 48px -12px oklch(0.24 0.02 160 / 0.18);
+  --shadow-ring: 0 0 0 1px oklch(0.24 0.02 160 / 0.11), 0 1px 1px oklch(0.24 0.02 160 / 0.05), inset 0 -1px 0 oklch(0.24 0.02 160 / 0.04);
+  --shadow-card: 0 0 0 1px oklch(0.24 0.02 160 / 0.065), 0 1px 2px oklch(0.24 0.02 160 / 0.04), 0 4px 12px -6px oklch(0.24 0.02 160 / 0.08);
+  --shadow-sheet: 0 0 0 1px oklch(0.24 0.02 160 / 0.06), 0 -8px 32px oklch(0.24 0.02 160 / 0.16);
+  --shadow-pop: 0 0 0 1px oklch(0.24 0.02 160 / 0.07), 0 2px 4px oklch(0.24 0.02 160 / 0.05), 0 12px 28px -6px oklch(0.24 0.02 160 / 0.2);
 
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @layer base {
+  :root {
+    --topbar-h: 3.5rem;
+  }
   html {
     scrollbar-gutter: stable;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    accent-color: var(--color-brand-600);
   }
   html.scroll-locked {
     overflow: hidden;
@@ -69,6 +114,7 @@
   body {
     @apply bg-paper font-sans text-ink antialiased;
     text-rendering: optimizeLegibility;
+    font-feature-settings: "cv11", "ss01";
   }
   h1, h2, h3 {
     @apply font-display;
@@ -106,23 +152,51 @@
     transition-duration: 150ms;
     transition-timing-function: var(--ease-out-quart);
   }
-  .btn:active:not(:disabled) {
-    scale: 0.96;
+  .btn:active:not(:disabled):not([aria-busy="true"]) {
+    scale: 0.97;
   }
   .btn:disabled {
     @apply cursor-not-allowed opacity-50;
   }
+  .btn[aria-busy="true"] {
+    @apply cursor-progress;
+  }
   .btn-primary {
-    @apply bg-brand-600 text-paper hover:bg-brand-700;
+    @apply bg-brand-600 text-surface;
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 0.16),
+      0 0 0 1px var(--color-brand-700),
+      0 1px 2px oklch(0.2 0.05 160 / 0.28);
   }
   .btn-secondary {
-    @apply bg-surface text-ink shadow-ring hover:bg-sunken;
+    @apply bg-surface text-ink shadow-ring;
   }
   .btn-ghost {
-    @apply text-ink-soft hover:bg-sunken hover:text-ink;
+    @apply text-ink-soft;
   }
   .btn-danger {
-    @apply bg-danger text-paper hover:bg-danger-hover;
+    @apply bg-danger text-surface;
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 0.16),
+      0 0 0 1px var(--color-danger-hover),
+      0 1px 2px oklch(0.3 0.1 28 / 0.28);
+  }
+  @media (hover: hover) {
+    .btn-primary:hover:not(:disabled) {
+      @apply bg-brand-700;
+    }
+    .btn-secondary:hover:not(:disabled) {
+      @apply bg-sunken;
+    }
+    .btn-ghost:hover:not(:disabled) {
+      @apply bg-ink/6 text-ink;
+    }
+    .btn-danger:hover:not(:disabled) {
+      @apply bg-danger-hover;
+    }
+  }
+  .btn-ghost:active:not(:disabled) {
+    @apply bg-ink/10;
   }
   /* Dense variant: full touch target below lg (phones and tablets), compact from lg up */
   .btn-sm {
@@ -134,6 +208,22 @@
   .btn-icon.btn-sm {
     @apply lg:min-w-8;
   }
+  .btn-lg {
+    @apply min-h-11 px-5 text-base;
+  }
+
+  /* Loading: put <span class="spinner btn-spinner"> and <span class="btn-label"> in the button, set aria-busy="true". */
+  .spinner {
+    @apply inline-block size-4 shrink-0 rounded-full border-2 border-current;
+    border-right-color: transparent;
+    animation: spin 700ms linear infinite;
+  }
+  .btn-spinner {
+    display: none;
+  }
+  .btn[aria-busy="true"] .btn-spinner {
+    display: inline-block;
+  }
 
   /* ---- Forms ---- */
   .label {
@@ -144,34 +234,51 @@
   }
   .input {
     @apply block min-h-10 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint;
-    transition-property: border-color, box-shadow;
+    box-shadow: inset 0 1px 1px oklch(0.24 0.02 160 / 0.04);
+    transition-property: border-color, box-shadow, background-color;
     transition-duration: 150ms;
     transition-timing-function: var(--ease-out-quart);
   }
-  .input:hover:not(:disabled) {
+  .input:hover:not(:disabled):not(:focus-visible) {
     border-color: var(--color-ink-faint);
   }
   .input:focus-visible {
     @apply border-brand-600;
-    outline-offset: 0;
+    outline: none;
+    box-shadow: 0 0 0 3px oklch(0.56 0.105 160 / 0.2);
   }
   .input:disabled {
     @apply cursor-not-allowed bg-sunken text-ink-faint;
+    box-shadow: none;
   }
-  .input.invalid {
+  .input.invalid,
+  .input[aria-invalid="true"] {
     border-color: var(--color-danger);
+  }
+  .input.invalid:focus-visible,
+  .input[aria-invalid="true"]:focus-visible {
+    box-shadow: 0 0 0 3px oklch(0.5 0.18 28 / 0.18);
   }
   textarea.input {
     @apply min-h-24 resize-y;
   }
+  select.input {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23596f63' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem;
+  }
   .validation-message {
-    @apply mt-1.5 text-sm text-out-ink;
+    @apply mt-1.5 text-sm font-medium text-out-ink;
   }
   .validation-errors {
     @apply list-disc pl-5 text-sm text-out-ink;
   }
   .form-error {
     @apply rounded-control bg-out-bg px-3 py-2.5 text-sm text-out-ink;
+    box-shadow: inset 0 0 0 1px oklch(0.45 0.16 28 / 0.18);
   }
 
   /* ---- Surfaces and type ---- */
@@ -184,10 +291,28 @@
   .sku {
     @apply font-mono text-[0.8125rem] tracking-tight text-ink-soft [overflow-wrap:anywhere];
   }
+  .crumbs {
+    @apply flex flex-wrap items-center gap-x-1.5 text-sm text-ink-soft;
+  }
+  .crumbs > * + *::before {
+    content: "/";
+    margin-right: 0.375rem;
+    color: var(--color-line-strong);
+  }
+  .crumbs a {
+    @apply rounded-chip underline-offset-4 hover:text-ink hover:underline;
+  }
+  .brand-mark {
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 0.22),
+      0 0 0 1px var(--color-brand-700),
+      0 1px 2px oklch(0.2 0.05 160 / 0.3);
+  }
 
   /* ---- Badges ---- */
   .badge {
-    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap;
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs leading-5 font-medium whitespace-nowrap;
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, currentColor 16%, transparent);
   }
   .badge-neutral {
     @apply bg-sunken text-ink-soft;
@@ -208,6 +333,9 @@
   .badge-dot {
     @apply size-1.5 rounded-full bg-current;
   }
+  .badge-ok .badge-dot {
+    background: var(--color-brand-500);
+  }
   .badge-low .badge-dot {
     background: var(--color-low-dot);
   }
@@ -221,41 +349,84 @@
   }
   .ledger thead th {
     @apply bg-sunken px-4 py-2.5 text-xs font-semibold tracking-wider whitespace-nowrap text-ink-soft uppercase;
+    position: sticky;
+    top: var(--topbar-h);
+    z-index: 1;
+    box-shadow: inset 0 -1px 0 var(--color-line);
   }
   .ledger tbody td {
-    @apply border-t border-line px-4 py-3 align-middle;
+    @apply px-4 py-3 align-middle;
+    border-top: 1px solid color-mix(in oklch, var(--color-line) 70%, transparent);
+  }
+  .ledger tbody tr:first-child td {
+    border-top: 0;
   }
   .ledger tbody tr {
     transition: background-color 150ms var(--ease-out-quart);
   }
-  .ledger tbody tr:hover {
-    @apply bg-sunken/60;
+  @media (hover: hover) {
+    .ledger tbody tr:hover {
+      background-color: color-mix(in oklch, var(--color-brand-50) 55%, transparent);
+    }
+  }
+  .ledger tbody tr:focus-within {
+    background-color: color-mix(in oklch, var(--color-brand-50) 55%, transparent);
   }
   .ledger .num {
     @apply text-right tabular-nums;
   }
 
   /* ---- Navigation ---- */
+  .nav-label {
+    @apply mb-1.5 px-3 text-[0.6875rem] font-semibold tracking-wider text-ink-faint uppercase;
+  }
   .nav-link {
-    @apply flex min-h-10 items-center gap-3 rounded-control px-3 text-sm font-medium text-ink-soft;
-    transition-property: background-color, color;
+    @apply relative flex min-h-10 items-center gap-3 rounded-control px-3 text-sm font-medium text-ink-soft;
+    transition-property: background-color, color, box-shadow;
     transition-duration: 150ms;
     transition-timing-function: var(--ease-out-quart);
   }
-  .nav-link:hover {
-    @apply bg-sunken text-ink;
+  .nav-link > svg:first-child {
+    transition: color 150ms var(--ease-out-quart);
+  }
+  /* The active marker sits on the sidebar edge and grows from the middle */
+  .nav-link::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: -0.75rem;
+    width: 3px;
+    height: 1.25rem;
+    margin-top: -0.625rem;
+    border-radius: 0 3px 3px 0;
+    background: var(--color-brand-600);
+    scale: 1 0;
+    transition: scale 200ms var(--ease-out-quart);
+  }
+  @media (hover: hover) {
+    .nav-link:hover {
+      @apply bg-ink/5 text-ink;
+    }
   }
   .nav-link.active {
-    @apply bg-brand-50 text-brand-800;
+    @apply bg-surface text-ink shadow-sm;
+  }
+  .nav-link.active::before {
+    scale: 1 1;
   }
   .nav-link.active > svg:first-child {
     @apply text-brand-600;
+  }
+  .nav-count {
+    @apply inline-flex min-w-5 items-center justify-center rounded-full bg-low-bg px-1.5 text-xs leading-5 font-semibold text-low-ink tabular-nums;
+    box-shadow: inset 0 0 0 1px oklch(0.42 0.1 65 / 0.2);
   }
 
   /* ---- Overlays: sheet (bottom on phones, right drawer md+, or left nav drawer) ---- */
   .sheet-scrim,
   .dialog-scrim {
-    @apply fixed inset-0 bg-ink/40;
+    @apply fixed inset-0;
+    background: oklch(0.2 0.03 160 / 0.45);
     animation: fade-in 200ms var(--ease-out-quart) both;
   }
   .sheet-scrim.is-closing,
@@ -270,10 +441,21 @@
     max-height: 92dvh;
     border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
     padding-bottom: env(safe-area-inset-bottom);
-    animation: var(--sheet-in) 240ms var(--ease-out-quart) both;
+    animation: var(--sheet-in) 280ms var(--ease-drawer) both;
   }
   .sheet-panel.is-closing {
-    animation: var(--sheet-out) 160ms var(--ease-out-quart) forwards;
+    animation: var(--sheet-out) 170ms var(--ease-out-quart) forwards;
+  }
+  /* Grab handle on the phone bottom sheet */
+  .sheet-panel:not([data-side="left"])::before {
+    content: "";
+    align-self: center;
+    flex: none;
+    width: 2.25rem;
+    height: 4px;
+    margin-top: 0.5rem;
+    border-radius: 9999px;
+    background: var(--color-line-strong);
   }
   .sheet-panel[data-side="left"] {
     --sheet-in: sheet-in-left;
@@ -296,18 +478,22 @@
       max-height: none;
       border-radius: 0;
     }
-  }  .sheet-body {
+    .sheet-panel:not([data-side="left"])::before {
+      display: none;
+    }
+  }
+  .sheet-body {
     @apply min-h-0 flex-1 overflow-y-auto px-5 py-5;
   }
   .sheet-footer {
-    @apply flex shrink-0 flex-col-reverse gap-2 border-t border-line px-5 py-4 sm:flex-row sm:justify-end;
+    @apply flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-surface px-5 py-4 sm:flex-row sm:justify-end;
   }
 
   .dialog-wrap {
     @apply fixed inset-0 grid place-items-center p-4;
   }
   .dialog-panel {
-    @apply relative w-full max-w-md rounded-card bg-surface p-5 shadow-pop outline-none;
+    @apply relative w-full max-w-md rounded-sheet bg-surface p-5 shadow-lg outline-none sm:p-6;
     animation: dialog-in 200ms var(--ease-out-quart) both;
   }
   .dialog-panel.is-closing {
@@ -316,13 +502,33 @@
 
   /* ---- Toasts ---- */
   .toast {
-    @apply pointer-events-auto flex items-start gap-3 rounded-card bg-surface p-3.5 text-sm shadow-pop;
-    animation: toast-in 220ms var(--ease-out-quart) both;
+    @apply pointer-events-auto flex items-start gap-3 rounded-card bg-surface p-3.5 text-sm shadow-lg;
+    animation: toast-in 240ms var(--ease-out-quart) both;
+  }
+  .toast-icon {
+    @apply grid size-8 shrink-0 place-items-center rounded-full;
+  }
+  .toast-success .toast-icon {
+    @apply bg-in-bg text-brand-600;
+  }
+  .toast-error .toast-icon {
+    @apply bg-out-bg text-out-ink;
+  }
+  .toast-info .toast-icon {
+    @apply bg-adj-bg text-adj-ink;
   }
 
   /* ---- Skeleton and bars ---- */
   .skeleton {
-    @apply animate-pulse rounded-control bg-line;
+    @apply relative overflow-hidden rounded-control bg-line;
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, oklch(1 0 0 / 0.6), transparent);
+    transform: translateX(-100%);
+    animation: shimmer 1.6s var(--ease-out-quart) infinite;
   }
   progress.bar {
     @apply block h-2 w-full overflow-hidden rounded-full bg-sunken;
@@ -345,10 +551,29 @@
       to bottom,
       transparent 0,
       transparent 2.2rem,
-      oklch(1 0 0 / 0.07) 2.2rem,
-      oklch(1 0 0 / 0.07) calc(2.2rem + 1px)
+      oklch(1 0 0 / 0.06) 2.2rem,
+      oklch(1 0 0 / 0.06) calc(2.2rem + 1px)
     );
   }
+
+  /* ---- Entrances ---- */
+  /* In-app page change: the new page's top-level blocks rise in, staggered. Fixed overlays are left alone. */
+  .page-anim > :not(.fixed):not([role="dialog"]) {
+    animation: rise 260ms var(--ease-out-quart) backwards;
+  }
+  .page-anim > :nth-child(2) { animation-delay: 40ms; }
+  .page-anim > :nth-child(3) { animation-delay: 80ms; }
+  .page-anim > :nth-child(n + 4) { animation-delay: 120ms; }
+  /* Login: staggered rise. Set --i on each child. */
+  .rise {
+    animation: rise 420ms var(--ease-out-quart) backwards;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+}
+
+/* Sticky ledger headers need a card that clips without becoming a scroll container */
+.card.overflow-hidden {
+  overflow: clip;
 }
 
 /* Blazor framework UI */
@@ -383,19 +608,19 @@
   to { opacity: 0; }
 }
 @keyframes sheet-in-up {
-  from { transform: translateY(2rem); opacity: 0; }
+  from { transform: translateY(2.5rem); opacity: 0; }
 }
 @keyframes sheet-out-down {
   to { transform: translateY(1.5rem); opacity: 0; }
 }
 @keyframes sheet-in-right {
-  from { transform: translateX(2rem); opacity: 0; }
+  from { transform: translateX(2.5rem); opacity: 0; }
 }
 @keyframes sheet-out-right {
   to { transform: translateX(1.5rem); opacity: 0; }
 }
 @keyframes sheet-in-left {
-  from { transform: translateX(-2rem); opacity: 0; }
+  from { transform: translateX(-2.5rem); opacity: 0; }
 }
 @keyframes sheet-out-left {
   to { transform: translateX(-1.5rem); opacity: 0; }
@@ -407,14 +632,30 @@
   to { opacity: 0; scale: 0.98; }
 }
 @keyframes toast-in {
-  from { opacity: 0; transform: translateY(0.75rem); }
+  from { opacity: 0; transform: translateY(0.75rem) scale(0.98); }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@keyframes shimmer {
+  to { transform: translateX(100%); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .skeleton::after {
+    display: none;
+  }
+  .skeleton {
+    @apply bg-line;
   }
 }

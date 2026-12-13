@@ -6,49 +6,74 @@
 
 <a href="#main" class="sr-only z-[80] rounded-control bg-surface px-4 py-2 text-sm font-medium shadow-pop focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to content</a>
 
-<div class="min-h-dvh lg:pl-62">
-    <aside class="fixed inset-y-0 left-0 z-40 hidden w-62 flex-col border-r border-line bg-surface lg:flex">
-        <div class="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-5">
-            <BrandMark />
-            <span class="font-display text-base font-semibold tracking-tight">Inventory Tracker</span>
+<div class="min-h-dvh lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)]">
+    @* The aside is a full-height column (so its background runs the length of long pages); the sticky box inside keeps the nav in view. *@
+    <aside class="hidden border-r border-line bg-sidebar lg:block">
+      <div class="sticky top-0 flex h-dvh flex-col">
+        <div class="flex h-14 shrink-0 items-center px-4">
+            <a href="/" class="-mx-2 flex items-center gap-2.5 rounded-control px-2 py-1.5" aria-label="Inventory Tracker home">
+                <BrandMark />
+                <span class="flex flex-col">
+                    <span class="font-display text-[0.9375rem] leading-tight font-semibold tracking-tight">Inventory Tracker</span>
+                    <span class="text-[0.6875rem] leading-tight font-medium tracking-wider text-ink-faint uppercase">Stock ledger</span>
+                </span>
+            </a>
         </div>
-        <nav class="min-h-0 flex-1 overflow-y-auto p-3" aria-label="Main">
+        <nav class="min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-4" aria-label="Main">
             <NavMenu LowCount="lowCount" />
         </nav>
         <div class="shrink-0 border-t border-line p-3">
             <AccountPanel />
         </div>
+      </div>
     </aside>
 
+    <div class="min-w-0">
     <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-paper px-4 sm:px-6 lg:px-8">
         <button type="button" class="btn btn-ghost btn-icon -ml-2 lg:hidden" aria-label="Open menu" aria-haspopup="dialog" aria-expanded="@drawerOpen" @onclick="() => drawerOpen = true">
             <Icon Name="menu" />
         </button>
-        <a href="/" class="-m-1.5 flex items-center gap-2 p-1.5 lg:hidden" aria-label="Inventory Tracker home">
-            <BrandMark Class="size-7" />
-            <span class="hidden font-display text-base font-semibold tracking-tight sm:inline">Inventory Tracker</span>
-        </a>
+        @if (Current is { } here)
+        {
+            <nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-1.5 text-sm">
+                @if (here.Group is not null)
+                {
+                    <span class="hidden text-ink-soft lg:inline">@here.Group</span>
+                    <Icon Name="chevron-right" Class="hidden size-3.5 text-ink-faint lg:block" />
+                }
+                <span class="truncate font-display text-[0.9375rem] font-semibold tracking-tight" aria-current="page">@here.Label</span>
+            </nav>
+        }
+        else
+        {
+            <a href="/" class="flex min-w-0 items-center gap-2 rounded-control lg:hidden" aria-label="Inventory Tracker home">
+                <BrandMark Class="size-7" />
+                <span class="truncate font-display text-[0.9375rem] font-semibold tracking-tight">Inventory Tracker</span>
+            </a>
+        }
         <button type="button" class="btn btn-primary ml-auto" @onclick="() => Launcher.Open()">
-            <Icon Name="plus" Class="size-4" Stroke="2" />
+            <Icon Name="plus" Class="size-4" Stroke="2.25" />
             <span class="hidden sm:inline">Record movement</span>
             <span class="sm:hidden">Record</span>
         </button>
     </header>
 
-    <main id="main" tabindex="-1" class="mx-auto w-full max-w-7xl px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">
+    <main id="main" tabindex="-1" class="@("mx-auto w-full max-w-7xl px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8 " + (navigated ? "page-anim" : null))">
         @Body
     </main>
+    </div>
 </div>
 
 <Sheet @bind-Open="drawerOpen" Title="Inventory Tracker" Side="SheetSide.Left">
-    <nav class="min-h-0 flex-1 overflow-y-auto p-3" aria-label="Main">
-        <NavMenu LowCount="lowCount" />
-    </nav>
-    <div class="shrink-0 border-t border-line p-3">
-        <AccountPanel />
+    <div class="flex min-h-0 flex-1 flex-col bg-sidebar">
+        <nav class="min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-4" aria-label="Main">
+            <NavMenu LowCount="lowCount" />
+        </nav>
+        <div class="shrink-0 border-t border-line p-3">
+            <AccountPanel />
+        </div>
     </div>
 </Sheet>
-
 <StockMovementSheet />
 <ToastHost />
 
@@ -56,6 +81,7 @@
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     private bool drawerOpen;
+    private bool navigated;
     private int lowCount;
     private bool signedIn;
 
@@ -80,10 +106,15 @@
         }
     }
 
+    private (string? Group, string Label)? Current =>
+        NavMenu.Find("/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0]);
+
     private async void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
         try
         {
+            // Entrance animation only for in-app page changes. The first load is already on screen.
+            navigated = true;
             drawerOpen = false;
             await RefreshLowCountAsync();
             await InvokeAsync(StateHasChanged);

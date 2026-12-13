@@ -1,0 +1,44 @@
+@* One cell of the summary band. Render inside a <dl>. Big value, then one honest line of context under it. *@
+<div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5 @Class">
+    <dt class="flex items-center gap-2 text-sm font-medium text-ink-soft">
+        <span class="grid size-6 shrink-0 place-items-center rounded-md @ChipTone" aria-hidden="true"><Icon Name="@IconName" Class="size-3.5" Stroke="2" /></span>
+        <span class="min-w-0">@Label</span>
+    </dt>
+    <dd class="mt-auto min-w-0 pt-3">
+        <span class="block font-display font-semibold tracking-tight [overflow-wrap:anywhere] @ValueSize @ValueTone">@Value</span>
+        @if (!string.IsNullOrEmpty(Context))
+        {
+            <span class="mt-1 block text-xs leading-snug text-ink-soft">@Context</span>
+        }
+    </dd>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter] public string? Context { get; set; }
+    [Parameter] public string IconName { get; set; } = "package";
+
+    /// <summary>"" (neutral), "low" (amber) or "out" (brick). Colours the icon chip and, when Tint is set, the value.</summary>
+    [Parameter] public string Tone { get; set; } = "";
+
+    /// <summary>Also colour the number itself. Use only when the number is above zero and needs attention.</summary>
+    [Parameter] public bool Tint { get; set; }
+
+    /// <summary>Larger number for the lead cell.</summary>
+    [Parameter] public bool Hero { get; set; }
+
+    /// <summary>Grid placement classes from the parent (column spans).</summary>
+    [Parameter] public string? Class { get; set; }
+
+    private string ChipTone => Tone switch
+    {
+        "low" => "bg-low-bg text-low-ink",
+        "out" => "bg-out-bg text-out-ink",
+        _ => "bg-sunken text-ink-soft",
+    };
+
+    private string ValueTone => Tint ? Tone switch { "low" => "text-low-ink", "out" => "text-out-ink", _ => "" } : "";
+
+    private string ValueSize => Hero ? "text-3xl sm:text-4xl" : "text-2xl sm:text-3xl";
+}

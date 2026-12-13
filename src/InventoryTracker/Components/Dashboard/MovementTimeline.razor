@@ -1,0 +1,57 @@
+@* Recent movements as a vertical timeline: type icon on the rail, product and context in the middle, signed quantity at the right. *@
+<ol class="px-4 py-4 sm:px-5 sm:py-5">
+    @for (var i = 0; i < Items.Count; i++)
+    {
+        var t = Items[i];
+        var last = i == Items.Count - 1;
+        <li class="relative pl-11 @(last ? "" : "pb-5") @(i == LgShown - 1 ? "max-xl:pb-0" : "") @(i >= LgShown ? "max-xl:hidden" : "")" @key="t.TransactionId">
+            @if (!last)
+            {
+                <span class="absolute top-8 bottom-0 left-4 w-px -translate-x-1/2 bg-line @(i == LgShown - 1 ? "max-xl:hidden" : "")" aria-hidden="true"></span>
+            }
+            <span class="absolute top-0 left-0 grid size-8 place-items-center rounded-full @Tone(t.ChangeType)" aria-hidden="true">
+                <Icon Name="@IconFor(t.ChangeType)" Class="size-4" Stroke="2" />
+            </span>
+            <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <p class="line-clamp-2 text-sm font-medium break-words" title="@t.ProductName">@t.ProductName</p>
+                    <p class="mt-0.5 text-xs text-ink-soft">@Fmt.ChangeTypeLabel(t.ChangeType) at @t.LocationName</p>
+                </div>
+                <p class="shrink-0 font-mono text-sm font-semibold tabular-nums @QtyTone(t.ChangeType)">@Fmt.Signed(t.SignedQuantity)</p>
+            </div>
+            <p class="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-ink-soft">
+                <span class="font-mono">@t.ReferenceNo</span><span aria-hidden="true">·</span>
+                <span>@t.AdminName</span><span aria-hidden="true">·</span>
+                <time datetime="@t.CreatedAt.ToString("s")" title="@Fmt.Stamp(t.CreatedAt)">@Fmt.Ago(t.CreatedAt)</time>
+            </p>
+        </li>
+    }
+</ol>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<TransactionRow> Items { get; set; } = [];
+
+    // Below xl the list sits beside the category card, so it shows fewer rows to keep both cards about the same height.
+    private const int LgShown = 5;
+
+    private static string Tone(string type) => type switch
+    {
+        "IN" => "bg-in-bg text-in-ink",
+        "OUT" => "bg-out-bg text-out-ink",
+        _ => "bg-adj-bg text-adj-ink",
+    };
+
+    private static string QtyTone(string type) => type switch
+    {
+        "IN" => "text-in-ink",
+        "OUT" => "text-out-ink",
+        _ => "text-adj-ink",
+    };
+
+    private static string IconFor(string type) => type switch
+    {
+        "IN" => "arrow-down-to-line",
+        "OUT" => "arrow-up-from-line",
+        _ => "sliders",
+    };
+}

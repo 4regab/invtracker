@@ -1,0 +1,10 @@
+.preview-card {
+    animation: preview-in 220ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+
+@keyframes preview-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+}

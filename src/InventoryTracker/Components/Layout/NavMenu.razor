@@ -1,34 +1,66 @@
-<ul class="flex flex-col gap-1">
-    @foreach (var item in Items)
+<div class="flex flex-col gap-5">
+    @foreach (var group in Groups)
     {
-        <li @key="item.Href">
-            <NavLink class="nav-link" href="@item.Href" Match="@(item.Href == "/" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
-                <Icon Name="@item.Icon" />
-                <span class="flex-1">@item.Label</span>
-                @if (item.Href == "/alerts" && LowCount > 0)
+        <div @key="group.Label ?? group.Items[0].Href" role="group" aria-label="@(group.Label ?? "Overview")">
+            @if (group.Label is not null)
+            {
+                <p class="nav-label" aria-hidden="true">@group.Label</p>
+            }
+            <ul class="flex flex-col gap-0.5">
+                @foreach (var item in group.Items)
                 {
-                    <span class="badge badge-low tabular-nums" aria-label="@LowCount low stock items">@LowCount</span>
+                    <li @key="item.Href">
+                        <NavLink class="nav-link" href="@item.Href" Match="@(item.Href == "/" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+                            <Icon Name="@item.Icon" Class="size-[1.125rem]" />
+                            <span class="flex-1">@item.Label</span>
+                            @if (item.Href == "/alerts" && LowCount > 0)
+                            {
+                                <span class="nav-count" aria-label="@LowCount low stock items">@LowCount</span>
+                            }
+                        </NavLink>
+                    </li>
                 }
-            </NavLink>
-        </li>
+            </ul>
+        </div>
     }
-</ul>
+</div>
 
 @code {
-    private sealed record NavItem(string Href, string Label, string Icon);
+    public sealed record NavItem(string Href, string Label, string Icon);
+    public sealed record NavGroup(string? Label, NavItem[] Items);
 
     /// <summary>Number of products at or below their reorder level. Hidden when zero.</summary>
     [Parameter] public int LowCount { get; set; }
 
-    private static readonly NavItem[] Items =
+    public static readonly NavGroup[] Groups =
     [
-        new("/", "Dashboard", "layout-dashboard"),
-        new("/products", "Products", "package"),
-        new("/transactions", "Stock movements", "arrow-left-right"),
-        new("/alerts", "Low stock", "alert-triangle"),
-        new("/categories", "Categories", "tags"),
-        new("/suppliers", "Suppliers", "truck"),
-        new("/locations", "Locations", "map-pin"),
-        new("/admins", "Admins", "users"),
+        new(null, [new("/", "Dashboard", "layout-dashboard")]),
+        new("Inventory",
+        [
+            new("/products", "Products", "package"),
+            new("/transactions", "Stock movements", "arrow-left-right"),
+            new("/alerts", "Low stock", "alert-triangle"),
+        ]),
+        new("Catalog",
+        [
+            new("/categories", "Categories", "tags"),
+            new("/suppliers", "Suppliers", "truck"),
+            new("/locations", "Locations", "map-pin"),
+        ]),
+        new("Team", [new("/admins", "Admins", "users")]),
     ];
+
+    /// <summary>Finds the nav entry for a path such as "/products/5". Used for the top bar breadcrumb.</summary>
+    public static (string? Group, string Label)? Find(string path)
+    {
+        var first = "/" + path.Trim('/').Split('/')[0];
+        foreach (var group in Groups)
+        {
+            foreach (var item in group.Items)
+            {
+                if (item.Href == first) return (group.Label, item.Label);
+            }
+        }
+        return null;
+    }
 }

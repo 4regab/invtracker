@@ -6,11 +6,14 @@
      aria-live="polite" aria-atomic="false" role="status">
     @foreach (var toast in Toasts.Items)
     {
-        <div class="toast" @key="toast.Id" role="@(toast.Kind == ToastKind.Error ? "alert" : null)">
-            <span class="@IconColor(toast.Kind) mt-0.5">
-                <Icon Name="@IconName(toast.Kind)" Class="size-5" />
+        <div class="toast @ToneClass(toast.Kind)" @key="toast.Id" role="@(toast.Kind == ToastKind.Error ? "alert" : null)">
+            <span class="toast-icon">
+                <Icon Name="@IconName(toast.Kind)" Class="size-[1.125rem]" Stroke="2" />
             </span>
-            <p class="min-w-0 flex-1 break-words">@toast.Message</p>
+            <div class="min-w-0 flex-1 pt-0.5">
+                <p class="leading-5 font-medium">@Heading(toast.Kind)</p>
+                <p class="mt-0.5 break-words text-ink-soft">@toast.Message</p>
+            </div>
             <button type="button" class="btn btn-ghost btn-icon btn-sm -m-1.5" aria-label="Dismiss notification" @onclick="() => Toasts.Dismiss(toast.Id)">
                 <Icon Name="x" Class="size-4" />
             </button>
@@ -40,11 +43,18 @@
         _ => "info",
     };
 
-    private static string IconColor(ToastKind kind) => kind switch
+    private static string ToneClass(ToastKind kind) => kind switch
     {
-        ToastKind.Success => "text-brand-600",
-        ToastKind.Error => "text-out-ink",
-        _ => "text-adj-ink",
+        ToastKind.Success => "toast-success",
+        ToastKind.Error => "toast-error",
+        _ => "toast-info",
+    };
+
+    private static string Heading(ToastKind kind) => kind switch
+    {
+        ToastKind.Success => "Done",
+        ToastKind.Error => "Could not complete that",
+        _ => "Heads up",
     };
 
     public void Dispose() => Toasts.Changed -= OnChanged;
