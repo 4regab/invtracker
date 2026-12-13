@@ -1,26 +1,31 @@
 # Inventory Tracker
 
-Stock tracking for a small hardware and home-supply store, built with Blazor (.NET 10) and Microsoft SQL Server. Admins sign in, see what is running low, and record every stock in, stock out and count correction.
+Stock tracking for a small hardware and home-supply store, built with Blazor (.NET 10) and Microsoft SQL Server. Admins sign in, see what needs reordering, and record every stock in, stock out and count correction. Each movement gets a printed slip number (for example `TX-001152`).
 
 ## Features
 
-- Admin sign-in with a password, and a list of admins you can add to.
-- Products: add, edit, search and archive.
+- Admin sign-in with a password. Admins can be added, deactivated and reactivated, and their password can be changed.
+- Products: add, edit, search, filter, archive and restore.
 - Stock in, stock out and count adjustments. Microsoft SQL Server refuses any movement that would take stock below zero.
-- Low-stock alerts.
+- Low-stock alerts ("Needs reorder": products that are LOW or OUT).
 - Categories, suppliers and locations.
 - Dashboard with stock value by category.
-- Movement history with filters and CSV export.
+- Movement history with filters, slip numbers and CSV export.
 - Responsive layout for phone, tablet and desktop.
 
 **Database (Microsoft SQL Server)**
 
-- 6 tables with primary key, foreign key, UNIQUE, DEFAULT and CHECK constraints.
-- 7 views. The app reads from these.
-- 17 stored procedures. The app writes through these.
+- 6 tables with primary key, foreign key, UNIQUE, DEFAULT and CHECK constraints, and 1 sequence for the slip numbers.
+- 8 views. The read procedures select from these.
+- 29 stored procedures. The app calls only these.
 - 1 trigger that locks the stock history (no edits, no deletes).
-- A restricted login (`invtracker_app`) that can use the views and procedures and cannot touch the tables.
-- Full backup script with a restore check.
+- A restricted login (`invtracker_app`) that can run the procedures and cannot touch the tables.
+- Full backup script: database check, full backup, log backup, then `RESTORE VERIFYONLY` to check the backup files are complete and readable.
+- 307 database tests.
+
+## How the app talks to the database
+
+There is no SQL text in the C# code. Every screen calls a stored procedure by name (`CommandType.StoredProcedure`), and the read procedures select from the views. The login the app uses is not allowed to read or change any table directly. Every procedure is explained, with real output, in [docs/SP_EXPLANATION.md](docs/SP_EXPLANATION.md).
 
 ## Quick start
 
@@ -36,7 +41,7 @@ Already cloned the repo? From the repo folder:
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-The script checks your tools, rebuilds the database in Microsoft SQL Server, runs the database tests, creates the restricted login with a random password (kept in `dotnet user-secrets`, never in a file), then starts the app at <http://localhost:5190>.
+The script checks your tools, rebuilds the database in Microsoft SQL Server, runs the database tests, creates the restricted login with a random password (saved with `dotnet user-secrets` in your Windows profile, never in a file inside the repo), then starts the app at <http://localhost:5190>. If the server allows only Windows sign-in, the script skips the restricted login and the app uses your Windows account.
 
 **Warning:** the script drops and recreates `InventoryTrackerDb`. Do not run it on a database you want to keep.
 
@@ -44,6 +49,7 @@ Options: `-Server localhost` (name of the Microsoft SQL Server instance), `-Port
 
 ## What you need
 
+- [Git](https://git-scm.com/downloads) (for the clone command)
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - [Microsoft SQL Server](https://www.microsoft.com/sql-server/sql-server-downloads) on `localhost` (Express or Developer is fine) with Windows sign-in
 - [sqlcmd](https://learn.microsoft.com/sql/tools/sqlcmd/sqlcmd-utility)
@@ -61,15 +67,16 @@ Options: `-Server localhost` (name of the Microsoft SQL Server instance), `-Port
 | Path | What it is |
 |---|---|
 | `setup.ps1` | One-command setup and run |
-| `database/InventoryTracker.sql` | Builds the database: tables, indexes, views, stored procedures, trigger, sample data |
-| `database/tests.sql` | Database tests (PASS / FAIL lines and a summary) |
+| `database/InventoryTracker.sql` | Builds the database: tables, sequence, indexes, views, stored procedures, trigger, sample data |
+| `database/tests.sql` | 307 database tests (PASS / FAIL lines and a summary) |
+| `database/sp_demo.sql` | Runs one `EXEC` for every stored procedure and rolls back every change |
 | `database/security.sql` | Restricted login `invtracker_app` and role `app_executor` |
-| `database/backup.sql` | Full backup of the Microsoft SQL Server database, then a check that it can be restored |
-| `src/InventoryTracker/` | The Blazor app. All SQL is in `Data/` |
-| `docs/ERD.drawio`, `docs/ERD.png` | Entity-relationship diagram |
-| [`docs/LMR.md`](docs/LMR.md) | Logical model: tables and how they relate |
-| [`docs/DDR.md`](docs/DDR.md) | Data dictionary: every column, constraint, view and procedure |
-| [`docs/CONTRACT.md`](docs/CONTRACT.md) | Names, parameters and columns agreed for the build |
+| `database/backup.sql` | Database check, full backup, log backup, then `RESTORE VERIFYONLY` |
+| `src/InventoryTracker/` | The Blazor app. `Data/` holds the repositories that call the stored procedures |
+| [`docs/SP_EXPLANATION.md`](docs/SP_EXPLANATION.md) | Every stored procedure explained: parameters, steps, errors, real output |
+| [`docs/LMR.md`](docs/LMR.md) | Logical model: relational schema, ERD, normalisation, relationships |
+| [`docs/DDR.md`](docs/DDR.md) | Data dictionary: every column, constraint, index, view and procedure |
+| [`docs/ERD.png`](docs/ERD.png) | Entity-relationship diagram (editable: `docs/ERD.drawio`) |
 | [`docs/Architecture.png`](docs/Architecture.png) | One-page picture of how the pieces fit (editable: `docs/Architecture.drawio`) |
 
 ![Architecture](docs/Architecture.png)
@@ -85,7 +92,7 @@ Run these from the repo folder.
    sqlcmd -S localhost -E -C -b -i database\InventoryTracker.sql
    ```
 
-2. Run the database tests. The last line should say `0 failed`:
+2. Run the database tests. The last line should say `SUMMARY: 307 passed, 0 failed, 307 total`:
 
    ```powershell
    sqlcmd -S localhost -E -C -b -d InventoryTrackerDb -i database\tests.sql
@@ -100,13 +107,20 @@ Run these from the repo folder.
 
    Without this step the app uses Windows sign-in from `appsettings.json`.
 
-4. Optional: full backup (add `-v BackupDir="D:\Backups"` to choose the folder):
+4. Optional: backup. `BackupDir` must always be given. An empty value means the SQL Server default backup folder:
 
    ```powershell
-   sqlcmd -S localhost -E -C -b -i database\backup.sql
+   sqlcmd -S localhost -E -C -b -v BackupDir="" -i database\backup.sql
+   sqlcmd -S localhost -E -C -b -v BackupDir="D:\Backups" -i database\backup.sql
    ```
 
-5. Optional: rebuild the CSS. `wwwroot/app.css` is already committed.
+5. Optional: try every stored procedure. Nothing is changed:
+
+   ```powershell
+   sqlcmd -S localhost -E -C -b -d InventoryTrackerDb -i database\sp_demo.sql
+   ```
+
+6. Optional: rebuild the CSS. `wwwroot/app.css` is already committed.
 
    ```powershell
    cd src\InventoryTracker
@@ -115,7 +129,7 @@ Run these from the repo folder.
    cd ..\..
    ```
 
-6. Start the app, then open <http://localhost:5190>:
+7. Start the app, then open <http://localhost:5190>:
 
    ```powershell
    dotnet run --project src\InventoryTracker
@@ -127,4 +141,4 @@ Run these from the repo folder.
 
 - **"Cannot connect to SQL Server"**: start the Microsoft SQL Server service. For a named instance, run `setup.ps1 -Server ".\SQLEXPRESS"`.
 - **"Port 5190 is already in use"**: run `setup.ps1 -Port 5191`.
-- **Login fails after you rebuild the database by hand**: the rebuild removes the restricted login. Run `database\security.sql` again (step 3), or run `setup.ps1`.
+- **Login fails after you rebuild the database by hand**: the rebuild removes the app's database user and role (the server login stays). Run `database\security.sql` again (step 3), or run `setup.ps1`.

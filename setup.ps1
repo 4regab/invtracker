@@ -6,7 +6,7 @@
   1. Checks .NET 10 SDK, sqlcmd and SQL Server.
   2. Rebuilds InventoryTrackerDb (database\InventoryTracker.sql) and runs the database checks (database\tests.sql).
   3. Creates the restricted login invtracker_app (database\security.sql) with a random password
-     and saves the connection string in dotnet user-secrets. The password is never printed or written to a file.
+     and saves the connection string in dotnet user-secrets (in your Windows profile, outside the repo). The password is never printed.
   4. Starts the app.
 
   WARNING: step 2 DROPS and recreates InventoryTrackerDb. Any data in it is lost.
