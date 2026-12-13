@@ -10,6 +10,8 @@ public sealed class AdminAccount
     public string FullName { get; set; } = "";
     public string Email { get; set; } = "";
     public string PasswordHash { get; set; } = "";
+    /// <summary>False means the admin was deactivated and cannot sign in.</summary>
+    public bool IsActive { get; set; } = true;
 }
 
 public sealed class AdminListItem
@@ -17,6 +19,7 @@ public sealed class AdminListItem
     public int AdminId { get; init; }
     public string FullName { get; init; } = "";
     public string Email { get; init; } = "";
+    public bool IsActive { get; init; }
     public DateTime CreatedAt { get; init; }
 }
 
@@ -59,6 +62,8 @@ public sealed class LowStockAlert
 public sealed class TransactionRow
 {
     public int TransactionId { get; init; }
+    /// <summary>Printed slip number such as TX-001151.</summary>
+    public string ReferenceNo { get; init; } = "";
     public DateTime CreatedAt { get; init; }
     public int ProductId { get; init; }
     public string SKU { get; init; } = "";
@@ -74,6 +79,8 @@ public sealed class TransactionRow
     public int StockBefore { get; init; }
     public int StockAfter { get; init; }
     public string? Notes { get; init; }
+    /// <summary>Rows matching the filter across all pages. Set only by sp_GetTransactionHistory, otherwise 0.</summary>
+    public int TotalCount { get; init; }
 }
 
 public sealed class CategoryItem
@@ -111,6 +118,7 @@ public sealed class LocationItem
 public sealed class MovementResult
 {
     public int TransactionId { get; init; }
+    public string ReferenceNo { get; init; } = "";
     public int StockBefore { get; init; }
     public int StockAfter { get; init; }
 }
@@ -127,12 +135,14 @@ public sealed class DashboardSummary
     public int MovementsLast7Days { get; init; }
 }
 
-/// <summary>Stock value of active products in one category (dashboard bars).</summary>
+/// <summary>Row of vw_StockValueByCategory: stock value of active products in one category (dashboard bars).</summary>
 public sealed class CategoryValue
 {
+    public int CategoryId { get; init; }
     public string CategoryName { get; init; } = "";
+    public int ActiveProducts { get; init; }
+    public int Units { get; init; }
     public decimal StockValue { get; init; }
-    public int ProductCount { get; init; }
 }
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total);

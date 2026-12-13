@@ -62,7 +62,7 @@ else
                 <dd class="mt-auto pt-1.5 font-display text-2xl font-semibold [overflow-wrap:anywhere] xl:text-3xl">@Fmt.Number(s.TotalStockUnits)</dd>
             </div>
             <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5">
-                <dt class="eyebrow leading-tight">Low stock</dt>
+                <dt class="eyebrow leading-tight">Needs reorder</dt>
                 <dd class="mt-auto pt-1.5 font-display text-2xl font-semibold [overflow-wrap:anywhere] xl:text-3xl @(s.LowStockCount > 0 ? "text-low-ink" : "")">@Fmt.Number(s.LowStockCount)</dd>
             </div>
             <div class="flex min-w-0 flex-col bg-surface px-4 py-4 sm:px-5 sm:py-5">
@@ -175,7 +175,7 @@ else
                         <ul class="space-y-4">
                             @foreach (var c in Data.Categories)
                             {
-                                <li @key="c.CategoryName">
+                                <li @key="c.CategoryId">
                                     <div class="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
                                         <span class="min-w-0 truncate font-medium">@c.CategoryName</span>
                                         <span class="shrink-0 tabular-nums text-ink-soft">@Fmt.PesoWhole(c.StockValue)</span>

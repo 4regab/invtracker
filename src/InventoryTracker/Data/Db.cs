@@ -12,8 +12,8 @@ public sealed class AppException(string message, int? code = null) : Exception(m
 }
 
 /// <summary>
-/// The only place that opens SQL connections. Repositories read from vw_* views with parameterised SQL
-/// and write through sp_* procedures. Business errors (50000-50099) become <see cref="AppException"/>;
+/// The only place that opens SQL connections. Every call runs a stored procedure (sp_*); there is no SQL text in C#.
+/// Business errors (50000-50099) become <see cref="AppException"/>;
 /// any other SQL failure is logged and becomes a generic <see cref="AppException"/>.
 /// </summary>
 public sealed class Db(IConfiguration config, ILogger<Db> log)
@@ -21,14 +21,9 @@ public sealed class Db(IConfiguration config, ILogger<Db> log)
     private readonly string _connectionString = config.GetConnectionString("Default")
         ?? throw new InvalidOperationException("Missing connection string 'ConnectionStrings:Default'.");
 
-    public Task<IReadOnlyList<T>> QueryAsync<T>(string sql, object? args = null) =>
-        RunAsync(async c => (IReadOnlyList<T>)(await c.QueryAsync<T>(new CommandDefinition(sql, args))).AsList());
-
-    public Task<T?> QueryFirstOrDefaultAsync<T>(string sql, object? args = null) =>
-        RunAsync(c => c.QueryFirstOrDefaultAsync<T>(new CommandDefinition(sql, args)));
-
-    public Task<T> QuerySingleAsync<T>(string sql, object? args = null) =>
-        RunAsync(c => c.QuerySingleAsync<T>(new CommandDefinition(sql, args)));
+    /// <summary>EXEC a procedure that returns any number of rows.</summary>
+    public Task<IReadOnlyList<T>> ExecuteListAsync<T>(string proc, object? args = null) =>
+        RunAsync(async c => (IReadOnlyList<T>)(await c.QueryAsync<T>(new CommandDefinition(proc, args, commandType: CommandType.StoredProcedure))).AsList());
 
     /// <summary>EXEC a procedure that returns no rows.</summary>
     public Task ExecuteAsync(string proc, object? args = null) =>
@@ -41,10 +36,6 @@ public sealed class Db(IConfiguration config, ILogger<Db> log)
     /// <summary>EXEC a procedure that returns zero or one row.</summary>
     public Task<T?> ExecuteFirstOrDefaultAsync<T>(string proc, object? args = null) =>
         RunAsync(c => c.QueryFirstOrDefaultAsync<T>(new CommandDefinition(proc, args, commandType: CommandType.StoredProcedure)));
-
-    /// <summary>Escapes a user search term for use in LIKE ... ESCAPE '\'.</summary>
-    public static string Like(string term) =>
-        "%" + term.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[") + "%";
 
     private async Task<T> RunAsync<T>(Func<SqlConnection, Task<T>> work)
     {

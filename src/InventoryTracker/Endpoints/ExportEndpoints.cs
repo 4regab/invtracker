@@ -9,7 +9,7 @@ namespace Microsoft.AspNetCore.Builder;
 public static class ExportEndpoints
 {
     private static readonly string[] Header =
-        ["Date", "SKU", "Product", "Type", "Quantity", "Signed Quantity", "Stock Before", "Stock After", "Location", "Admin", "Notes"];
+        ["Date", "Reference", "SKU", "Product", "Type", "Quantity", "Signed Quantity", "Stock Before", "Stock After", "Location", "Admin", "Notes"];
 
     /// <summary>
     /// GET /export/transactions.csv?q=&amp;type=in|out|adjustment&amp;loc=&amp;from=yyyy-MM-dd&amp;to=yyyy-MM-dd
@@ -31,6 +31,7 @@ public static class ExportEndpoints
                 AppendRow(sb,
                 [
                     t.CreatedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+                    t.ReferenceNo,
                     t.SKU,
                     t.ProductName,
                     Fmt.ChangeTypeLabel(t.ChangeType),
@@ -41,7 +42,7 @@ public static class ExportEndpoints
                     t.LocationName,
                     t.AdminName,
                     t.Notes ?? "",
-                ], numericFrom: 4, numericTo: 7);
+                ], numericFrom: 5, numericTo: 8);
             }
 
             // UTF-8 with a byte-order mark so Excel reads accented letters and the peso sign correctly.

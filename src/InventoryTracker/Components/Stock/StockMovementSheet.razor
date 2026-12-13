@@ -1,4 +1,4 @@
-﻿@implements IAsyncDisposable
+@implements IAsyncDisposable
 @using System.Globalization
 @using System.Security.Claims
 @inject StockMovementLauncher Launcher
@@ -321,6 +321,8 @@
 
     private static string SignedText(int n) => n > 0 ? "+" + Fmt.Number(n) : n < 0 ? "\u2212" + Fmt.Number(-n) : "0";
 
+    private const int MaxStock = 1_000_000;
+
     private static string Units(int n) => n == 1 ? "unit" : "units";
 
     private static bool TryParseCount(string raw, out int value) =>
@@ -339,6 +341,11 @@
             if (raw.Length == 0) return submitted ? (adjust ? "Enter the counted stock." : "Enter a quantity above 0.") : null;
             if (raw.StartsWith('-')) return adjust ? "Counted stock cannot be negative." : "Quantity must be above 0.";
             if (!TryParseCount(raw, out var n)) return "Use a whole number, for example 5.";
+            if (n > MaxStock) return $"Use {Fmt.Number(MaxStock)} or fewer.";
+            if (type == "IN" && selected is not null && selected.CurrentStock + n > MaxStock)
+            {
+                return $"Stock can be at most {Fmt.Number(MaxStock)}. Enter {Fmt.Number(MaxStock - selected.CurrentStock)} or fewer.";
+            }
             if (adjust)
             {
                 return selected is not null && n == selected.CurrentStock
@@ -507,11 +514,12 @@
                 adjust ? null : amount, adjust ? amount : null, note);
 
             lastLocationId = locationId;
+            var slip = result.ReferenceNo;
             Toasts.Success(type switch
             {
-                "IN" => $"Recorded: +{Fmt.Number(amount)} \u00D7 {product.ProductName}. Stock now {Fmt.Number(result.StockAfter)}.",
-                "OUT" => $"Recorded: \u2212{Fmt.Number(amount)} \u00D7 {product.ProductName}. Stock now {Fmt.Number(result.StockAfter)}.",
-                _ => $"Recorded: count for {product.ProductName}. Stock now {Fmt.Number(result.StockAfter)} ({SignedText(result.StockAfter - result.StockBefore)}).",
+                "IN" => $"Recorded {slip}: +{Fmt.Number(amount)} \u00D7 {product.ProductName}. Stock now {Fmt.Number(result.StockAfter)}.",
+                "OUT" => $"Recorded {slip}: \u2212{Fmt.Number(amount)} \u00D7 {product.ProductName}. Stock now {Fmt.Number(result.StockAfter)}.",
+                _ => $"Recorded {slip}: count for {product.ProductName}. Stock now {Fmt.Number(result.StockAfter)} ({SignedText(result.StockAfter - result.StockBefore)}).",
             });
             saving = false;
             Launcher.NotifyRecorded();

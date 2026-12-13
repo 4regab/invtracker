@@ -1,4 +1,4 @@
-﻿@page "/transactions"
+@page "/transactions"
 @attribute [Authorize]
 @implements IAsyncDisposable
 @using System.Globalization
@@ -20,7 +20,7 @@
 <section class="card mb-4 space-y-3 p-4" aria-label="Filters">
     <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div class="min-w-0 flex-1">
-            <SearchInput Value="@Applied.Search" ValueChanged="OnSearch" Placeholder="Search SKU, product, note" Label="Search movements" />
+            <SearchInput Value="@Applied.Search" ValueChanged="OnSearch" Placeholder="Search SKU, product, reference" Label="Search movements" />
         </div>
         <div class="grid grid-cols-4 gap-1 rounded-control bg-sunken p-1 lg:w-80" role="group" aria-label="Movement type">
             @foreach (var f in TypeFilters)
@@ -126,8 +126,9 @@
                                     <span class="block">@Fmt.Date(t.CreatedAt)</span>
                                     <span class="block text-xs text-ink-soft">@Time(t.CreatedAt)</span>
                                 </time>
+                                <span class="sku mt-1 block">@t.ReferenceNo</span>
                             </td>
-                            <td class="min-w-40">
+                            <td class="min-w-36">
                                 <span class="line-clamp-2 font-medium break-words" title="@t.ProductName">@t.ProductName</span>
                                 <span class="sku block">@t.SKU</span>
                                 @if (!string.IsNullOrWhiteSpace(t.Notes))
@@ -171,6 +172,7 @@
                         <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                             <ChangeTypeBadge ChangeType="@t.ChangeType" />
                             <span class="font-mono text-xs tabular-nums text-ink-soft">@Fmt.Number(t.StockBefore) &rarr; <span class="font-medium text-ink">@Fmt.Number(t.StockAfter)</span></span>
+                            <span class="sku ml-auto">@t.ReferenceNo</span>
                         </div>
                         <p class="mt-2 text-xs text-ink-soft">
                             <span class="inline-block max-w-full align-top"><time datetime="@t.CreatedAt.ToString("s", CultureInfo.InvariantCulture)">@Fmt.Date(t.CreatedAt), @Time(t.CreatedAt)</time></span>

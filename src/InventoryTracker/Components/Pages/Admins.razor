@@ -41,15 +41,25 @@ else
         <table class="ledger hidden md:table">
             <caption class="sr-only">Admins</caption>
             <thead>
-                <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Added</th></tr>
+                <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Added</th>
+                    <th scope="col"><span class="sr-only">Actions</span></th>
+                </tr>
             </thead>
             <tbody>
                 @foreach (var a in Items)
                 {
-                    <tr @key="a.AdminId">
+                    <tr @key="a.AdminId" class="@(a.IsActive ? null : "text-ink-soft")">
                         <td class="font-medium"><span class="inline-flex flex-wrap items-center gap-2">@a.FullName @if (a.AdminId == currentAdminId) { <Badge Tone="ok">You</Badge> }</span></td>
-                        <td class="text-ink-soft">@a.Email</td>
+                        <td class="text-ink-soft [overflow-wrap:anywhere]">@a.Email</td>
+                        <td class="whitespace-nowrap"><Badge Tone="@(a.IsActive ? "ok" : "neutral")">@(a.IsActive ? "Active" : "Inactive")</Badge></td>
                         <td class="whitespace-nowrap text-ink-soft">@Fmt.Date(a.CreatedAt)</td>
+                        <td>
+                            <div class="flex justify-end gap-1">@RowActions(a)</div>
+                        </td>
                     </tr>
                 }
             </tbody>
@@ -58,16 +68,27 @@ else
         <ul class="divide-y divide-line md:hidden">
             @foreach (var a in Items)
             {
-                <li class="px-4 py-3.5" @key="a.AdminId">
-                    <p class="flex items-center gap-2 font-medium">@a.FullName @if (a.AdminId == currentAdminId) { <Badge Tone="ok">You</Badge> }</p>
-                    <p class="mt-0.5 text-sm break-all text-ink-soft">@a.Email</p>
-                    <p class="mt-0.5 text-xs text-ink-soft">Added @Fmt.Date(a.CreatedAt)</p>
+                <li class="flex items-start justify-between gap-2 py-3 pr-2 pl-4" @key="a.AdminId">
+                    <div class="min-w-0 py-1 @(a.IsActive ? null : "text-ink-soft")">
+                        <p class="flex flex-wrap items-center gap-2 font-medium">
+                            <span class="break-words">@a.FullName</span>
+                            @if (a.AdminId == currentAdminId) { <Badge Tone="ok">You</Badge> }
+                            <Badge Tone="@(a.IsActive ? "ok" : "neutral")">@(a.IsActive ? "Active" : "Inactive")</Badge>
+                        </p>
+                        <p class="mt-0.5 text-sm text-ink-soft [overflow-wrap:anywhere]">@a.Email</p>
+                        <p class="mt-0.5 text-xs text-ink-soft">Added @Fmt.Date(a.CreatedAt)</p>
+                        @if (a.AdminId == currentAdminId)
+                        {
+                            <p class="mt-1 text-xs text-ink-soft">You cannot deactivate your own account.</p>
+                        }
+                    </div>
+                    <div class="flex shrink-0 items-center">@RowActions(a)</div>
                 </li>
             }
         </ul>
     </div>
+    <p class="mt-3 text-sm text-ink-soft">An inactive admin cannot sign in, and their past stock movements stay on record. You cannot deactivate yourself or the last active admin.</p>
 }
-
 <Sheet @ref="sheet" @bind-Open="sheetOpen" Title="Add admin" Description="They can sign in right away with this password.">
     <EditForm Model="form" OnValidSubmit="SaveAsync" class="flex min-h-0 flex-1 flex-col">
         <DataAnnotationsValidator />
@@ -105,7 +126,58 @@ else
     </EditForm>
 </Sheet>
 
+<Sheet @ref="pwSheet" @bind-Open="pwOpen" Title="Change password" Description="@($"New password for {pwTarget?.FullName}. Their old password stops working.")">
+    <EditForm Model="pwForm" OnValidSubmit="SavePasswordAsync" class="flex min-h-0 flex-1 flex-col">
+        <DataAnnotationsValidator />
+        <div class="sheet-body space-y-5">
+            @if (pwError is not null)
+            {
+                <div class="form-error" role="alert">@pwError</div>
+            }
+            <div>
+                <label for="pw-new" class="label">New password</label>
+                <InputText id="pw-new" type="password" class="input" @bind-Value="pwForm.NewPassword" autocomplete="new-password" />
+                <p class="hint">At least 8 characters.</p>
+                <ValidationMessage For="() => pwForm.NewPassword" />
+            </div>
+            <div>
+                <label for="pw-confirm" class="label">Confirm new password</label>
+                <InputText id="pw-confirm" type="password" class="input" @bind-Value="pwForm.ConfirmPassword" autocomplete="new-password" />
+                <ValidationMessage For="() => pwForm.ConfirmPassword" />
+            </div>
+        </div>
+        <div class="sheet-footer">
+            <button type="button" class="btn btn-secondary" @onclick="ClosePasswordAsync">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@pwSaving">@(pwSaving ? "Saving…" : "Change password")</button>
+        </div>
+    </EditForm>
+</Sheet>
+
+<ConfirmDialog @bind-Open="toggleOpen" Title="@(toggling is { IsActive: true } ? $"Deactivate {toggling.FullName}?" : $"Reactivate {toggling?.FullName}?")"
+               Message="@(toggling is { IsActive: true } ? "They will not be able to sign in. Their past stock movements stay on record. You can reactivate them later." : "They will be able to sign in again with their current password.")"
+               ConfirmText="@(toggling is { IsActive: true } ? "Deactivate" : "Reactivate")" Danger="@(toggling is { IsActive: true })" OnConfirm="ToggleAsync" />
+
 @code {
+    private RenderFragment RowActions(AdminListItem a) => @<text>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Change password" aria-label="@($"Change password for {a.FullName}")" @onclick="() => OpenPassword(a)">
+            <Icon Name="key-round" Class="size-4" />
+        </button>
+        @if (a.IsActive)
+        {
+            var self = a.AdminId == currentAdminId;
+            <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@self" title="@(self ? "You cannot deactivate your own account." : "Deactivate")"
+                    aria-label="@($"Deactivate {a.FullName}")" @onclick="() => AskToggle(a)">
+                <Icon Name="user-x" Class="size-4" />
+            </button>
+        }
+        else
+        {
+            <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Reactivate" aria-label="@($"Reactivate {a.FullName}")" @onclick="() => AskToggle(a)">
+                <Icon Name="user-check" Class="size-4" />
+            </button>
+        }
+    </text>;
+
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     // Carried from the server-rendered page to the live page so the list is not loaded twice.
@@ -118,6 +190,16 @@ else
     private string? formError;
     private int currentAdminId;
     private AdminForm form = new();
+
+    private Sheet? pwSheet;
+    private bool pwOpen;
+    private bool pwSaving;
+    private string? pwError;
+    private AdminListItem? pwTarget;
+    private PasswordForm pwForm = new();
+
+    private bool toggleOpen;
+    private AdminListItem? toggling;
 
     protected override async Task OnInitializedAsync()
     {
@@ -177,6 +259,66 @@ else
             formError = ex.Message;
             saving = false;
         }
+    }
+
+    private void OpenPassword(AdminListItem a)
+    {
+        pwTarget = a;
+        pwForm = new();
+        pwError = null;
+        pwSaving = false;
+        pwOpen = true;
+    }
+
+    private Task ClosePasswordAsync() => pwSheet is null ? Task.CompletedTask : pwSheet.CloseAsync();
+
+    private async Task SavePasswordAsync()
+    {
+        if (pwSaving || pwTarget is null) return;
+        pwSaving = true;
+        pwError = null;
+        try
+        {
+            await AdminRepo.ChangePasswordAsync(pwTarget.AdminId, pwForm.NewPassword);
+            Toasts.Success($"Password changed for {pwTarget.FullName}.");
+            pwSaving = false;
+            await ClosePasswordAsync();
+        }
+        catch (AppException ex)
+        {
+            pwError = ex.Message;
+            pwSaving = false;
+        }
+    }
+
+    private void AskToggle(AdminListItem a)
+    {
+        toggling = a;
+        toggleOpen = true;
+    }
+
+    private async Task ToggleAsync()
+    {
+        if (toggling is not { } a) return;
+        try
+        {
+            await AdminRepo.SetActiveAsync(a.AdminId, !a.IsActive, currentAdminId);
+            Items = [.. await AdminRepo.ListAsync()];
+            Toasts.Success(a.IsActive ? $"{a.FullName} was deactivated." : $"{a.FullName} was reactivated.");
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    public sealed class PasswordForm
+    {
+        [Required(ErrorMessage = "Enter a new password."), MinLength(8, ErrorMessage = "Use at least 8 characters."), StringLength(100, ErrorMessage = "Use 100 characters or fewer.")]
+        public string NewPassword { get; set; } = "";
+
+        [Compare(nameof(NewPassword), ErrorMessage = "The passwords do not match.")]
+        public string ConfirmPassword { get; set; } = "";
     }
 
     public sealed class AdminForm

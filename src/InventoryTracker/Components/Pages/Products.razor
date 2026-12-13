@@ -241,13 +241,15 @@ else
                     <label for="prod-price" class="label">Unit price</label>
                     <div class="relative">
                         <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-ink-soft" aria-hidden="true">&#8369;</span>
-                        <InputNumber id="prod-price" class="input pl-7 tabular-nums" @bind-Value="form.UnitPrice" placeholder="0.00" step="0.01" min="0" inputmode="decimal" ParsingErrorMessage="Enter a price, for example 125.50." />
+                        <InputNumber id="prod-price" class="input pl-7 tabular-nums" @bind-Value="form.UnitPrice" placeholder="0.00" step="0.01" min="0.01" inputmode="decimal" ParsingErrorMessage="Enter a price, for example 125.50." />
                     </div>
+                    <p class="hint">More than 0, up to 9,999,999.99.</p>
                     <ValidationMessage For="() => form.UnitPrice" />
                 </div>
                 <div>
                     <label for="prod-reorder" class="label">Reorder level</label>
-                    <InputNumber id="prod-reorder" class="input tabular-nums" @bind-Value="form.ReorderLevel" step="1" min="0" inputmode="numeric" ParsingErrorMessage="Enter a whole number." />
+                    <InputNumber id="prod-reorder" class="input tabular-nums" @bind-Value="form.ReorderLevel" step="1" min="0" max="100000" inputmode="numeric" ParsingErrorMessage="Enter a whole number." />
+                    <p class="hint">0 to 100,000.</p>
                     <ValidationMessage For="() => form.ReorderLevel" />
                 </div>
             </div>
@@ -263,7 +265,7 @@ else
                     <div class="grid gap-5 sm:grid-cols-2">
                         <div>
                             <label for="prod-opening" class="label">Opening stock</label>
-                            <InputNumber id="prod-opening" class="input tabular-nums" @bind-Value="form.OpeningStock" step="1" min="0" inputmode="numeric" ParsingErrorMessage="Enter a whole number." />
+                            <InputNumber id="prod-opening" class="input tabular-nums" @bind-Value="form.OpeningStock" step="1" min="0" max="1000000" inputmode="numeric" ParsingErrorMessage="Enter a whole number." />
                             <ValidationMessage For="() => form.OpeningStock" />
                         </div>
                         <div>
@@ -391,7 +393,7 @@ else
         }
     }
 
-    // Runs when the link changes while the page stays open (for example Dashboard links to /products?status=LOW).
+    // Runs when the link changes while the page stays open (for example a link to /products?status=LOW).
     protected override async Task OnParametersSetAsync()
     {
         var next = NormalizeStatus(StatusQuery);
@@ -656,11 +658,11 @@ else
         [StringLength(1000, ErrorMessage = "Use 1,000 characters or fewer.")]
         public string? Description { get; set; }
 
-        [Required(ErrorMessage = "Enter a price. Use 0 for free items.")]
-        [Range(typeof(decimal), "0", "9999999999.99", ErrorMessage = "Enter a price of 0 or more.")]
+        [Required(ErrorMessage = "Enter a price.")]
+        [Range(typeof(decimal), "0.01", "9999999.99", ErrorMessage = "Enter a price above 0, up to 9,999,999.99.")]
         public decimal? UnitPrice { get; set; }
 
-        [Range(0, int.MaxValue, ErrorMessage = "Enter 0 or more.")]
+        [Range(0, 100000, ErrorMessage = "Enter a number from 0 to 100,000.")]
         public int ReorderLevel { get; set; } = 5;
 
         [Range(1, int.MaxValue, ErrorMessage = "Choose a category.")]

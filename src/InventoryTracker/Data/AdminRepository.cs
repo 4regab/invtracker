@@ -7,12 +7,15 @@ public sealed class AdminRepository(Db db, IPasswordHasher<AdminAccount> hasher)
     // Verified when the email is unknown, so a miss takes as long as a wrong password.
     private static readonly Lazy<string> DummyHash = new(() => new PasswordHasher<AdminAccount>().HashPassword(new AdminAccount(), "not-a-real-password"));
 
-    /// <summary>Returns the admin when email and password match, otherwise null (same result for both failures).</summary>
+    /// <summary>
+    /// Calls sp_GetAdminForLogin. Returns the admin when email and password match and the admin is active,
+    /// otherwise null (same result for every failure, including an inactive admin).
+    /// </summary>
     public async Task<AdminAccount?> ValidateCredentialsAsync(string email, string password)
     {
         var admin = await db.ExecuteFirstOrDefaultAsync<AdminAccount>("sp_GetAdminForLogin", new { Email = email.Trim() });
         var result = hasher.VerifyHashedPassword(admin ?? new AdminAccount(), admin?.PasswordHash ?? DummyHash.Value, password);
-        return admin is not null && result != PasswordVerificationResult.Failed ? admin : null;
+        return admin is { IsActive: true } && result != PasswordVerificationResult.Failed ? admin : null;
     }
 
     /// <summary>Hashes the password and calls sp_RegisterAdmin. Returns the new AdminId. Duplicate email throws AppException (50002).</summary>
@@ -24,6 +27,22 @@ public sealed class AdminRepository(Db db, IPasswordHasher<AdminAccount> hasher)
             PasswordHash = hasher.HashPassword(new AdminAccount(), password),
         });
 
+    /// <summary>Calls sp_GetAdmins.</summary>
     public Task<IReadOnlyList<AdminListItem>> ListAsync() =>
-        db.QueryAsync<AdminListItem>("SELECT AdminId, FullName, Email, CreatedAt FROM vw_AdminList ORDER BY FullName");
+        db.ExecuteListAsync<AdminListItem>("sp_GetAdmins");
+
+    /// <summary>
+    /// Calls sp_SetAdminActive. Throws AppException (50005) when deactivating yourself or the last active admin,
+    /// 50001 when the admin does not exist.
+    /// </summary>
+    public Task SetActiveAsync(int adminId, bool isActive, int actingAdminId) =>
+        db.ExecuteAsync("sp_SetAdminActive", new { AdminId = adminId, IsActive = isActive, ActingAdminId = actingAdminId });
+
+    /// <summary>Hashes the new password and calls sp_ChangeAdminPassword.</summary>
+    public Task ChangePasswordAsync(int adminId, string newPassword) =>
+        db.ExecuteAsync("sp_ChangeAdminPassword", new
+        {
+            AdminId = adminId,
+            NewPasswordHash = hasher.HashPassword(new AdminAccount(), newPassword),
+        });
 }

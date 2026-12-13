@@ -155,7 +155,8 @@ else
             </div>
             <div>
                 <label for="sup-phone" class="label">Phone <span class="font-normal text-ink-soft">(optional)</span></label>
-                <InputText id="sup-phone" type="tel" class="input" @bind-Value="form.Phone" autocomplete="off" inputmode="tel" />
+                <InputText id="sup-phone" type="tel" class="input" @bind-Value="form.Phone" placeholder="+63 917 123 4567" autocomplete="off" inputmode="tel" />
+                <p class="hint">Start with +63, then digits and spaces. Example: +63 917 123 4567.</p>
                 <ValidationMessage For="() => form.Phone" />
             </div>
         </div>
@@ -312,7 +313,7 @@ else
         [RegularExpression(@"^\s*$|^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$", ErrorMessage = "Enter a valid email address.")]
         public string? Email { get; set; }
 
-        [StringLength(30, ErrorMessage = "Use 30 characters or fewer.")]
+        [RegularExpression(@"^\s*$|^\s*\+63 [0-9 ]{10,13}\s*$", ErrorMessage = "Use the format +63 917 123 4567.")]
         public string? Phone { get; set; }
     }
 }
