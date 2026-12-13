@@ -4,11 +4,11 @@ Stock tracking for a small hardware and home-supply store, built with Blazor (.N
 
 ## Features
 
-- Admin sign-in with a password. Admins can be added, deactivated and reactivated, and their password can be changed.
+- Admin sign-in with a password. Admins can be added, deactivated and reactivated, and their password can be changed. A deactivated admin cannot sign in or record stock, and an open session is signed out within about a minute.
 - Products: add, edit, search, filter, archive and restore.
 - Stock in, stock out and count adjustments. Microsoft SQL Server refuses any movement that would take stock below zero.
 - Low-stock alerts ("Needs reorder": products that are LOW or OUT).
-- Categories, suppliers and locations.
+- Categories, suppliers and locations. A location is where a movement happened (receiving bay, front store, shelf). Stock is one figure per product for the whole shop, by design for a single-site store.
 - Dashboard with stock value by category.
 - Movement history with filters, slip numbers and CSV export.
 - Responsive layout for phone, tablet and desktop.
@@ -16,12 +16,12 @@ Stock tracking for a small hardware and home-supply store, built with Blazor (.N
 **Database (Microsoft SQL Server)**
 
 - 6 tables with primary key, foreign key, UNIQUE, DEFAULT and CHECK constraints, and 1 sequence for the slip numbers.
-- 8 views. The read procedures select from these.
-- 29 stored procedures. The app calls only these.
+- 9 views.
+- 33 stored procedures (17 write, 16 read). The app calls only these. 15 of the 16 read procedures read only views; sp_GetAdminForLogin reads Admins directly because no view may expose the password hash.
 - 1 trigger that locks the stock history (no edits, no deletes).
-- A restricted login (`invtracker_app`) that can run the procedures and cannot touch the tables.
+- A restricted login (`invtracker_app`) that can only EXECUTE procedures. It has no access to any table or view.
 - Full backup script: database check, full backup, log backup, then `RESTORE VERIFYONLY` to check the backup files are complete and readable.
-- 307 database tests.
+- 368 database tests.
 
 ## Screenshots
 
@@ -34,7 +34,7 @@ Stock tracking for a small hardware and home-supply store, built with Blazor (.N
 Phone view (390 px wide): [dashboard](docs/screenshots/m-01-dashboard.png), [stock movements](docs/screenshots/m-02-transactions.png), [record movement](docs/screenshots/m-03-record-movement.png).
 ## How the app talks to the database
 
-There is no SQL text in the C# code. Every screen calls a stored procedure by name (`CommandType.StoredProcedure`), and the read procedures select from the views. The login the app uses is not allowed to read or change any table directly. Every procedure is explained, with real output, in [docs/SP_EXPLANATION.md](docs/SP_EXPLANATION.md).
+There is no SQL text in the C# code. Every screen calls a stored procedure by name (`CommandType.StoredProcedure`). 15 of the 16 read procedures read only views; sp_GetAdminForLogin reads Admins directly because no view may expose the password hash. When the app uses the restricted login `invtracker_app` (`setup.ps1` sets it up), that login can only EXECUTE procedures: it cannot read or change any table or view. Every procedure is explained, with real output, in [docs/SP_EXPLANATION.md](docs/SP_EXPLANATION.md). Each user story is traced from screen to stored procedure to test in [docs/USER_STORIES.md](docs/USER_STORIES.md).
 
 ## Quick start
 
@@ -77,12 +77,13 @@ Options: `-Server localhost` (name of the Microsoft SQL Server instance), `-Port
 |---|---|
 | `setup.ps1` | One-command setup and run |
 | `database/InventoryTracker.sql` | Builds the database: tables, sequence, indexes, views, stored procedures, trigger, sample data |
-| `database/tests.sql` | 307 database tests (PASS / FAIL lines and a summary) |
+| `database/tests.sql` | 368 database tests (PASS / FAIL lines and a summary) |
 | `database/sp_demo.sql` | Runs one `EXEC` for every stored procedure and rolls back every change |
 | `database/security.sql` | Restricted login `invtracker_app` and role `app_executor` |
 | `database/backup.sql` | Database check, full backup, log backup, then `RESTORE VERIFYONLY` |
 | `src/InventoryTracker/` | The Blazor app. `Data/` holds the repositories that call the stored procedures |
 | [`docs/SP_EXPLANATION.md`](docs/SP_EXPLANATION.md) | Every stored procedure explained: parameters, steps, errors, real output |
+| [`docs/USER_STORIES.md`](docs/USER_STORIES.md) | Each user story traced to its screen, C# method, stored procedures, constraints and tests |
 | [`docs/LMR.md`](docs/LMR.md) | Logical model: relational schema, ERD, normalisation, relationships |
 | [`docs/DDR.md`](docs/DDR.md) | Data dictionary: every column, constraint, index, view and procedure |
 | [`docs/ERD.png`](docs/ERD.png) | Entity-relationship diagram (editable: `docs/ERD.drawio`) |
@@ -101,7 +102,7 @@ Run these from the repo folder.
    sqlcmd -S localhost -E -C -b -i database\InventoryTracker.sql
    ```
 
-2. Run the database tests. The last line should say `SUMMARY: 307 passed, 0 failed, 307 total`:
+2. Run the database tests. The last line should say `SUMMARY: 368 passed, 0 failed, 368 total`:
 
    ```powershell
    sqlcmd -S localhost -E -C -b -d InventoryTrackerDb -i database\tests.sql

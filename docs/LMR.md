@@ -8,10 +8,10 @@ A small hardware and home-supply store needs to know what it stocks, how much is
 
 | Table | Why it exists |
 |---|---|
-| Admins | The people who sign in. A stock movement must say who made it. An admin can be deactivated without losing the history. |
+| Admins | The people who sign in. A stock movement must say who made it. An admin can be deactivated without losing the history. A deactivated admin cannot sign in or record stock, and an open session is signed out within about a minute. |
 | Categories | The groups products belong to. One category row is shared by many products. |
 | Suppliers | The companies that deliver products. Kept apart so contact details are stored once. |
-| Locations | The places where stock is kept or handled. Kept apart so a place name is stored once. |
+| Locations | Where a stock movement happened (receiving bay, front store, shelf). Kept apart so a place name is stored once. It does not split the stock: stock is one figure per product (see the design decision in section 5). |
 | Products | The items sold, with price, current stock and reorder level. |
 | StockTransactions | The ledger. One row for each stock movement (IN, OUT or ADJUSTMENT), with a unique slip number `ReferenceNo`. |
 
@@ -145,13 +145,19 @@ All five foreign keys use `ON DELETE NO ACTION` and `ON UPDATE NO ACTION`. A par
 
 StockTransactions is the only table that carries three foreign keys. It links Products, Locations and Admins, which answers "what changed, where, and who did it".
 
+### Design decision: one stock figure per product
+
+A location is where a movement happened (receiving bay, front store, shelf). It is not a stock bin. `Products.CurrentStock` is one figure for the whole shop, and `StockTransactions.LocationId` only records where each movement took place. This is deliberate for a single-site store: there is one source of truth for the stock, and the ledger still shows where every movement happened. The database therefore cannot answer "how many hammers are on Shelf A".
+
+The alternative, if the shop ever needs stock per location, is a table `ProductStock (ProductId FK, LocationId FK, Quantity CHECK >= 0, PRIMARY KEY (ProductId, LocationId))`, kept by `sp_RecordStockMovement` in the same transaction as the ledger row, with `Products.CurrentStock` becoming the sum of its rows. It was left out on purpose to keep the model simple.
+
 ## 6. Database objects on top of the tables
 
 | Object type | Count |
 |---|---|
 | Tables | 6 |
-| Views | 8 |
-| Stored procedures | 29 (17 write, 12 read) |
+| Views | 9 |
+| Stored procedures | 33 (17 write, 16 read) |
 | Triggers | 1 |
 | Sequences | 1 |
 
@@ -160,36 +166,41 @@ StockTransactions is the only table that carries three foreign keys. It links Pr
 | View | Purpose |
 |---|---|
 | `vw_InventoryOverview` | All products (active and archived) with category, supplier, stock value (UnitPrice x CurrentStock) and stock status OK, LOW or OUT. |
-| `vw_LowStockAlerts` | Active products at or below their reorder level, with supplier contact details and how many units short they are (ShortBy). |
+| `vw_LowStockAlerts` | Active products at or below their reorder level, with supplier contact details, how many units short they are (ShortBy), the UnitPrice and the RestockCost (ShortBy x UnitPrice). |
 | `vw_TransactionHistory` | The full stock ledger with the slip number, readable product, location and admin names and a signed quantity (+ in, - out). |
 | `vw_CategoryList` | Categories with the number of active products in each. |
 | `vw_SupplierList` | Suppliers with the number of active products they supply. |
 | `vw_LocationList` | Locations with the number of stock movements that happened there. |
 | `vw_AdminList` | Admins for display, with the IsActive flag. Leaves out PasswordHash on purpose. |
 | `vw_StockValueByCategory` | One row per category: active products, units on hand and stock value. Empty categories show 0. |
+| `vw_DailyStockFlow` | One row per day that had at least one movement: units in, units out, net count corrections and the number of movements. sp_GetStockFlow fills the days without movements with 0. |
 
 ### Stored procedures (the app calls only these)
 
-The app has no SQL text in its C# code. Every screen calls one of these 29 stored procedures. The 17 that write data each run in one transaction with `TRY/CATCH` and raise user-facing errors with codes 50001 to 50006 (50007 comes from the trigger below). The 12 read-only ones select from the views and check their parameters. Details, parameters and real output for each are in [SP_EXPLANATION.md](SP_EXPLANATION.md).
+The app has no SQL text in its C# code. Every screen calls one of these 33 stored procedures. The 17 that write data each run in one transaction with `TRY/CATCH` and raise user-facing errors with codes 50001 to 50006 (50007 comes from the trigger below). The 16 read-only ones select from the views and check their parameters. 15 of the 16 read procedures read only views; sp_GetAdminForLogin reads Admins directly because no view may expose the password hash. Details, parameters and real output for each are in [SP_EXPLANATION.md](SP_EXPLANATION.md).
 
 | Procedure | Type | Purpose |
 |---|---|---|
 | [`sp_GetAdminForLogin`](SP_EXPLANATION.md#sp_getadminforlogin) | read | Fetch one admin, with the password hash and the active flag, so the app can check the password. |
 | [`sp_GetAdmins`](SP_EXPLANATION.md#sp_getadmins) | read | List all admins for the Admins screen, without the password hash. |
+| [`sp_GetAdminStatus`](SP_EXPLANATION.md#sp_getadminstatus) | read | Tell whether an admin still exists and is active, so the app can sign out a deactivated admin. |
 | [`sp_RegisterAdmin`](SP_EXPLANATION.md#sp_registeradmin) | write | Create a new admin account (active). |
 | [`sp_SetAdminActive`](SP_EXPLANATION.md#sp_setadminactive) | write | Deactivate or reactivate an admin account. |
 | [`sp_ChangeAdminPassword`](SP_EXPLANATION.md#sp_changeadminpassword) | write | Replace an admin's password hash. |
 | [`sp_GetProducts`](SP_EXPLANATION.md#sp_getproducts) | read | Search and filter the product list. |
 | [`sp_GetProduct`](SP_EXPLANATION.md#sp_getproduct) | read | Fetch one product, active or archived. |
+| [`sp_GetProductStatusCounts`](SP_EXPLANATION.md#sp_getproductstatuscounts) | read | The numbers on the Products status tabs, for the current search, category and supplier filters. |
 | [`sp_AddProduct`](SP_EXPLANATION.md#sp_addproduct) | write | Add a product. With opening stock it also writes an IN movement "Opening stock". |
 | [`sp_UpdateProduct`](SP_EXPLANATION.md#sp_updateproduct) | write | Edit product details. It never changes stock. |
 | [`sp_ArchiveProduct`](SP_EXPLANATION.md#sp_archiveproduct) | write | Hide a product from daily use (IsActive = 0). The history is kept. |
 | [`sp_RestoreProduct`](SP_EXPLANATION.md#sp_restoreproduct) | write | Bring an archived product back (IsActive = 1). |
 | [`sp_RecordStockMovement`](SP_EXPLANATION.md#sp_recordstockmovement) | write | The only way stock changes after a product is created: lock, check, update, write the ledger row. |
 | [`sp_GetTransactionHistory`](SP_EXPLANATION.md#sp_gettransactionhistory) | read | Search, filter and page the stock movement ledger, newest first. |
+| [`sp_GetTransactionTotals`](SP_EXPLANATION.md#sp_gettransactiontotals) | read | The summary line above the Stock movements table: totals for every row that matches the filters. |
 | [`sp_GetLowStockAlerts`](SP_EXPLANATION.md#sp_getlowstockalerts) | read | Products that need reordering (LOW and OUT) with the supplier contact. |
 | [`sp_GetRecentMovements`](SP_EXPLANATION.md#sp_getrecentmovements) | read | The newest stock movements for the dashboard feed. |
 | [`sp_GetDashboardSummary`](SP_EXPLANATION.md#sp_getdashboardsummary) | read | The headline numbers for the dashboard cards. |
+| [`sp_GetStockFlow`](SP_EXPLANATION.md#sp_getstockflow) | read | Units in, units out and net count changes for each of the last days, for the Dashboard Stock flow chart. |
 | [`sp_GetStockValueByCategory`](SP_EXPLANATION.md#sp_getstockvaluebycategory) | read | Stock value per category for the dashboard chart. |
 | [`sp_GetCategories`](SP_EXPLANATION.md#sp_getcategories) | read | List all categories with the number of active products in each. |
 | [`sp_AddCategory`](SP_EXPLANATION.md#sp_addcategory) | write | Add a category. |
@@ -220,8 +231,8 @@ The app has no SQL text in its C# code. Every screen calls one of these 29 store
 
 | Object | Purpose |
 |---|---|
-| `invtracker_app` (login and user) | The app's SQL login. No table permissions. |
-| `app_executor` (role) | `SELECT` on the 8 views, `EXECUTE` on the 29 procedures, `DENY` on the 6 tables and on the sequence. Created by `database/security.sql`. |
+| `invtracker_app` (login and user) | The app's SQL login. No table or view permissions. It can only run procedures. |
+| `app_executor` (role) | `EXECUTE` on the 33 procedures and nothing else (no `SELECT` on the views). `DENY` on the 6 tables and on the sequence. Created by `database/security.sql`. |
 | `database/backup.sql` | `DBCC CHECKDB`, full backup with checksum, log backup, then `RESTORE VERIFYONLY`. |
 
 See [DDR.md](DDR.md#security-and-backup) for details.

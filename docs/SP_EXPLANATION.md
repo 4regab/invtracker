@@ -1,6 +1,6 @@
 # Stored procedures explained (SP_EXPLANATION)
 
-This document explains all 29 stored procedures of the Inventory Tracker database (17 that write data and 12 that read data): what each one does, its parameters, what happens inside it step by step, what it returns, which errors it raises, and which screen calls it. Every example was run on the real database, and the output shown is real output from `database\sp_demo.sql`. Column details for the tables and views are in [DDR.md](DDR.md); the model is in [LMR.md](LMR.md).
+This document explains all 33 stored procedures of the Inventory Tracker database (17 that write data and 16 that read data): what each one does, its parameters, what happens inside it step by step, what it returns, which errors it raises, and which screen calls it. Every example was run on the real database, and the output shown is real output from `database\sp_demo.sql`. Dates are relative to the build time, so your times will differ; ids, slip numbers and messages will match. Column details for the tables and views are in [DDR.md](DDR.md); the model is in [LMR.md](LMR.md).
 
 ## 1. What a stored procedure is, and why this project uses them
 
@@ -9,7 +9,7 @@ A **stored procedure** is a named, saved piece of SQL that lives inside the data
 Why this project uses them for everything the app does:
 
 - **One place for the rules.** Checks such as "stock cannot go below zero" or "an SKU must be unique" are written once, inside the database, not copied into every screen.
-- **Security.** The app signs in as `invtracker_app`, which may run the procedures but may not read or change any table itself (see section 6). Parameters are passed as values, never glued into SQL text, so SQL injection is not possible.
+- **Security.** The app signs in as `invtracker_app`, which may run the procedures (`EXECUTE`) and nothing else: no table access and no `SELECT` on the views either (see section 6). Parameters are passed as values, never glued into SQL text, so SQL injection is not possible.
 - **All or nothing.** A write procedure runs inside one transaction. If any step fails, every step is undone.
 - **Reuse.** The Products screen, the movement sheet and the dashboard all call the same `sp_GetProducts` or `sp_RecordStockMovement`.
 
@@ -27,7 +27,7 @@ A business error (not enough stock, duplicate SKU, ...) comes back as a SQL Serv
 ### How to find them
 
 - **SQL Server Management Studio:** expand `InventoryTrackerDb` > *Programmability* > *Stored Procedures*. Right-click a procedure > *Script Stored Procedure as* > *CREATE To* to read its code.
-- **T-SQL:** `SELECT name FROM sys.procedures ORDER BY name;` lists all 29. `SELECT OBJECT_DEFINITION(OBJECT_ID('dbo.sp_RecordStockMovement'));` shows one.
+- **T-SQL:** `SELECT name FROM sys.procedures ORDER BY name;` lists all 33. `SELECT OBJECT_DEFINITION(OBJECT_ID('dbo.sp_RecordStockMovement'));` shows one.
 - **In the repository:** press Ctrl+Shift+F in the editor and search for `sp_` in `src\InventoryTracker\Data`. The script `database\InventoryTracker.sql` has every procedure with a header comment (Purpose, Params, Result, Errors, Called by).
 - **Try them yourself:** `database\sp_demo.sql` runs one `EXEC` for every procedure and rolls back any change.
 
@@ -46,20 +46,24 @@ EXEC dbo.sp_GetProduct 1;                -- by position
 |---|---|---|---|---|
 | [`sp_GetAdminForLogin`](#sp_getadminforlogin) | read | Fetch one admin, with the password hash and the active flag, so the app can check the password. | `AdminRepository.ValidateCredentialsAsync` | Login |
 | [`sp_GetAdmins`](#sp_getadmins) | read | List all admins for the Admins screen, without the password hash. | `AdminRepository.ListAsync` | Admins |
+| [`sp_GetAdminStatus`](#sp_getadminstatus) | read | Tell whether an admin still exists and is active, so the app can sign out a deactivated admin. | `AdminRepository.IsActiveAsync` | the login cookie check and the open-session check in Program.cs (about once a minute) |
 | [`sp_RegisterAdmin`](#sp_registeradmin) | write | Create a new admin account (active). | `AdminRepository.RegisterAsync` | Admins -> Add admin |
 | [`sp_SetAdminActive`](#sp_setadminactive) | write | Deactivate or reactivate an admin account. | `AdminRepository.SetActiveAsync` | Admins -> Deactivate / Reactivate |
 | [`sp_ChangeAdminPassword`](#sp_changeadminpassword) | write | Replace an admin's password hash. | `AdminRepository.ChangePasswordAsync` | Admins -> Change password |
 | [`sp_GetProducts`](#sp_getproducts) | read | Search and filter the product list. | `ProductRepository.ListAsync` | Products and on the movement product picker |
 | [`sp_GetProduct`](#sp_getproduct) | read | Fetch one product, active or archived. | `ProductRepository.GetAsync` | the Record movement sheet |
+| [`sp_GetProductStatusCounts`](#sp_getproductstatuscounts) | read | The numbers on the Products status tabs, for the current search, category and supplier filters. | `ProductRepository.GetStatusCountsAsync` | Products (tab counts) |
 | [`sp_AddProduct`](#sp_addproduct) | write | Add a product. With opening stock it also writes an IN movement "Opening stock". | `ProductRepository.AddAsync` | Products -> Add product |
 | [`sp_UpdateProduct`](#sp_updateproduct) | write | Edit product details. It never changes stock. | `ProductRepository.UpdateAsync` | Products -> Edit product |
 | [`sp_ArchiveProduct`](#sp_archiveproduct) | write | Hide a product from daily use (IsActive = 0). The history is kept. | `ProductRepository.ArchiveAsync` | Products -> Archive |
 | [`sp_RestoreProduct`](#sp_restoreproduct) | write | Bring an archived product back (IsActive = 1). | `ProductRepository.RestoreAsync` | Products -> Restore |
 | [`sp_RecordStockMovement`](#sp_recordstockmovement) | write | The only way stock changes after a product is created: lock, check, update, write the ledger row. | `StockRepository.RecordMovementAsync` | the Record movement sheet (top bar, Dashboard Stock in/out, Low stock, Product rows) |
 | [`sp_GetTransactionHistory`](#sp_gettransactionhistory) | read | Search, filter and page the stock movement ledger, newest first. | `StockRepository.GetTransactionsAsync`<br>`StockRepository.ListTransactionsAsync` | Stock movements<br>the CSV export |
+| [`sp_GetTransactionTotals`](#sp_gettransactiontotals) | read | The summary line above the Stock movements table: totals for every row that matches the filters. | `StockRepository.GetTransactionTotalsAsync` | Stock movements |
 | [`sp_GetLowStockAlerts`](#sp_getlowstockalerts) | read | Products that need reordering (LOW and OUT) with the supplier contact. | `StockRepository.GetLowStockAsync` | Low stock, the Dashboard Needs reorder panel and the sidebar badge |
 | [`sp_GetRecentMovements`](#sp_getrecentmovements) | read | The newest stock movements for the dashboard feed. | `DashboardRepository.GetRecentMovementsAsync` | Dashboard |
 | [`sp_GetDashboardSummary`](#sp_getdashboardsummary) | read | The headline numbers for the dashboard cards. | `DashboardRepository.GetSummaryAsync` | Dashboard |
+| [`sp_GetStockFlow`](#sp_getstockflow) | read | Units in, units out and net count changes for each of the last days, for the Dashboard Stock flow chart. | `DashboardRepository.GetStockFlowAsync` | Dashboard (Stock flow) |
 | [`sp_GetStockValueByCategory`](#sp_getstockvaluebycategory) | read | Stock value per category for the dashboard chart. | `DashboardRepository.GetValueByCategoryAsync` | Dashboard |
 | [`sp_GetCategories`](#sp_getcategories) | read | List all categories with the number of active products in each. | `CatalogRepository.GetCategoriesAsync` | Categories and the category dropdowns |
 | [`sp_AddCategory`](#sp_addcategory) | write | Add a category. | `CatalogRepository.AddCategoryAsync` | Categories -> Add category |
@@ -237,8 +241,59 @@ Real output (from `database\sp_demo.sql`):
 ```text
 AdminId FullName Email IsActive CreatedAt
 ------- -------- ----- -------- ---------
-1 Juan Dela Cruz admin@invtracker.local 1 2026-08-15 20:43:25
-2 Maria Santos maria.santos@invtracker.local 1 2026-08-15 20:43:25
+1 Juan Dela Cruz admin@invtracker.local 1 2026-08-15 22:47:58
+2 Maria Santos maria.santos@invtracker.local 1 2026-08-15 22:47:58
+```
+
+### sp_GetAdminStatus
+
+**Purpose.** Tell whether an admin still exists and is active, so the app can sign out a deactivated admin. (read procedure)
+
+**Parameters.**
+
+| Name | Type | Default | Meaning |
+|---|---|---|---|
+| `@AdminId` | INT | required | The admin to check. |
+
+**What happens inside.**
+
+1. Select `AdminId` and `IsActive` from `vw_AdminList` for the given id.
+2. An unknown id returns no row (no error). The password hash is never returned.
+3. The app asks this about once a minute for the login cookie and for every open Blazor session. If there is no row or `IsActive = 0`, the admin is signed out.
+
+**Result.** 0 or 1 row: AdminId, IsActive (no row = the admin does not exist)
+
+**Errors.** none.
+
+**Touches.** View: vw_AdminList.
+
+**Called by.** `AdminRepository.IsActiveAsync` on the login cookie check and the open-session check in Program.cs (about once a minute)
+
+**Example.**
+
+```sql
+-- positional
+EXEC dbo.sp_GetAdminStatus 1;
+
+-- an id that does not exist
+EXEC dbo.sp_GetAdminStatus @AdminId = 999999;
+```
+
+Real output (from `database\sp_demo.sql`):
+
+```text
+-- admin 1 (the second table is the unknown id: no row):
+AdminId IsActive
+------- --------
+1 1
+
+AdminId IsActive
+------- --------
+
+-- the throw-away demo admin after deactivating it:
+AdminId IsActive
+------- --------
+3 0
 ```
 
 ### sp_RegisterAdmin
@@ -309,7 +364,7 @@ NewAdminId
 2. Check the admin and the acting admin exist (50001). The admin row is read with `UPDLOCK, HOLDLOCK`.
 3. When deactivating: refuse if the admin is the acting admin ("You cannot deactivate your own account.") and refuse if no other active admin would be left ("You cannot deactivate the last active admin."). The other active admins are locked while this is checked, so two people cannot disable each other at the same moment.
 4. Update `IsActive`. Setting the value it already has is allowed and changes nothing.
-5. Commit.
+5. Commit. A deactivated admin cannot sign in or record stock. An open session of that admin is ended by the app within about a minute (it asks `sp_GetAdminStatus`).
 
 **Result.** none
 
@@ -334,9 +389,14 @@ Real output (from `database\sp_demo.sql`):
 after deactivating Demo Admin and changing the password:
 AdminId FullName Email IsActive CreatedAt
 ------- -------- ----- -------- ---------
-3 Demo Admin demo.admin@invtracker.local 0 2026-12-13 20:43:58
-1 Juan Dela Cruz admin@invtracker.local 1 2026-08-15 20:43:25
-2 Maria Santos maria.santos@invtracker.local 1 2026-08-15 20:43:25
+3 Demo Admin demo.admin@invtracker.local 0 2026-12-13 22:48:19
+1 Juan Dela Cruz admin@invtracker.local 1 2026-08-15 22:47:58
+2 Maria Santos maria.santos@invtracker.local 1 2026-08-15 22:47:58
+
+   sp_GetAdminStatus for Demo Admin (IsActive = 0 means the app signs this admin out):
+AdminId IsActive
+------- --------
+3 0
 
 -- trying to deactivate yourself:
 EXEC dbo.sp_SetAdminActive @AdminId = 1, @IsActive = 0, @ActingAdminId = 1;
@@ -477,6 +537,58 @@ ProductId SKU ProductName Description CategoryId CategoryName SupplierId Supplie
 1 HT-HAM-016 Claw Hammer 16oz Steel head, fiberglass handle with rubber grip 1 Hand Tools 1 Manila Hardware Trading Corp. 285.00 24 10 6840.00 OK 1 2026-08-25 08:37:00
 ```
 
+### sp_GetProductStatusCounts
+
+**Purpose.** The numbers on the Products status tabs, for the current search, category and supplier filters. (read procedure)
+
+**Parameters.**
+
+| Name | Type | Default | Meaning |
+|---|---|---|---|
+| `@Search` | NVARCHAR(151) | `NULL` | Text to look for in the SKU or the product name (`%`, `_`, `[`, `\` are matched as plain characters). NULL = no text filter. |
+| `@CategoryId` | INT | `NULL` | Only this category. NULL = all. |
+| `@SupplierId` | INT | `NULL` | Only this supplier. NULL = all. |
+
+**What happens inside.**
+
+1. Trim `@Search` and refuse text longer than 150 characters (50005).
+2. Build the safe `LIKE` pattern.
+3. Select one row from `vw_InventoryOverview` with the filters. `AllActive` counts active products; `InStock`, `Low` and `OutOfStock` split the active ones by stock status, so AllActive = InStock + Low + OutOfStock.
+4. `Archived` counts the archived products that match the same filters. Every number is 0 when nothing matches.
+
+**Result.** one row: AllActive, InStock, Low, OutOfStock, Archived (0 when nothing matches)
+
+**Errors.** 
+
+- 50005: Search text is too long (max 150 characters).
+
+**Touches.** View: vw_InventoryOverview.
+
+**Called by.** `ProductRepository.GetStatusCountsAsync` on Products (tab counts)
+
+**Example.**
+
+```sql
+EXEC dbo.sp_GetProductStatusCounts;
+
+-- the same counts for a search
+EXEC dbo.sp_GetProductStatusCounts @Search = N'ham';
+```
+
+Real output (from `database\sp_demo.sql`):
+
+```text
+-- no filter:
+AllActive InStock Low OutOfStock Archived
+--------- ------- --- ---------- --------
+38 30 6 2 2
+
+-- search "ham":
+AllActive InStock Low OutOfStock Archived
+--------- ------- --- ---------- --------
+1 1 0 0 0
+```
+
 ### sp_AddProduct
 
 **Purpose.** Add a product. With opening stock it also writes an IN movement "Opening stock". (write procedure)
@@ -537,7 +649,7 @@ NewProductId
 
 ProductId SKU ProductName Description CategoryId CategoryName SupplierId SupplierName UnitPrice CurrentStock ReorderLevel StockValue StockStatus IsActive CreatedAt
 --------- --- ----------- ----------- ---------- ------------ ---------- ------------ --------- ------------ ------------ ---------- ----------- -------- ---------
-41 HT-DMO-001 Demo Mallet Rubber mallet 16oz 1 Hand Tools 1 Manila Hardware Trading Corp. 199.00 12 5 2388.00 OK 1 2026-12-13 20:43:58
+41 HT-DMO-001 Demo Mallet Rubber mallet 16oz 1 Hand Tools 1 Manila Hardware Trading Corp. 199.00 12 5 2388.00 OK 1 2026-12-13 22:48:19
 
 -- duplicate SKU:
 EXEC dbo.sp_AddProduct @SKU = N'HT-HAM-016', @Name = N'Another hammer', @UnitPrice = 100, @ReorderLevel = 5, @CategoryId = 1;
@@ -600,7 +712,7 @@ Real output (from `database\sp_demo.sql`):
 
 ProductId SKU ProductName Description CategoryId CategoryName SupplierId SupplierName UnitPrice CurrentStock ReorderLevel StockValue StockStatus IsActive CreatedAt
 --------- --- ----------- ----------- ---------- ------------ ---------- ------------ --------- ------------ ------------ ---------- ----------- -------- ---------
-41 HT-DMO-001 Demo Mallet 20oz Rubber mallet 20oz 1 Hand Tools 1 Manila Hardware Trading Corp. 229.00 12 6 2748.00 OK 1 2026-12-13 20:43:58
+41 HT-DMO-001 Demo Mallet 20oz Rubber mallet 20oz 1 Hand Tools 1 Manila Hardware Trading Corp. 229.00 12 6 2748.00 OK 1 2026-12-13 22:48:19
 ```
 
 ### sp_ArchiveProduct
@@ -644,7 +756,7 @@ Real output (from `database\sp_demo.sql`):
 
 ProductId SKU ProductName Description CategoryId CategoryName SupplierId SupplierName UnitPrice CurrentStock ReorderLevel StockValue StockStatus IsActive CreatedAt
 --------- --- ----------- ----------- ---------- ------------ ---------- ------------ --------- ------------ ------------ ---------- ----------- -------- ---------
-41 HT-DMO-001 Demo Mallet 20oz Rubber mallet 20oz 1 Hand Tools 1 Manila Hardware Trading Corp. 229.00 12 6 2748.00 OK 0 2026-12-13 20:43:58
+41 HT-DMO-001 Demo Mallet 20oz Rubber mallet 20oz 1 Hand Tools 1 Manila Hardware Trading Corp. 229.00 12 6 2748.00 OK 0 2026-12-13 22:48:19
 
 -- an id that does not exist:
 EXEC dbo.sp_ArchiveProduct @ProductId = 999999;
@@ -690,7 +802,7 @@ Real output (from `database\sp_demo.sql`):
 ```text
 ProductId SKU ProductName Description CategoryId CategoryName SupplierId SupplierName UnitPrice CurrentStock ReorderLevel StockValue StockStatus IsActive CreatedAt
 --------- --- ----------- ----------- ---------- ------------ ---------- ------------ --------- ------------ ------------ ---------- ----------- -------- ---------
-41 HT-DMO-001 Demo Mallet 20oz Rubber mallet 20oz 1 Hand Tools 1 Manila Hardware Trading Corp. 229.00 12 6 2748.00 OK 1 2026-12-13 20:43:58
+41 HT-DMO-001 Demo Mallet 20oz Rubber mallet 20oz 1 Hand Tools 1 Manila Hardware Trading Corp. 229.00 12 6 2748.00 OK 1 2026-12-13 22:48:19
 ```
 
 ## 5.3 Stock movements
@@ -821,8 +933,8 @@ Real output (from `database\sp_demo.sql`):
 ```text
 TransactionId ReferenceNo CreatedAt ProductId SKU ProductName LocationId LocationName AdminId AdminName ChangeType QuantityChanged SignedQuantity StockBefore StockAfter Notes TotalCount
 ------------- ----------- --------- --------- --- ----------- ---------- ------------ ------- --------- ---------- --------------- -------------- ----------- ---------- ----- ----------
-148 TX-001148 2026-12-13 18:23:25 21 EL-LED-09W LED Bulb 9W Daylight 1 Main Warehouse 2 Maria Santos IN 48 48 112 160 Supplier delivery PO-1056 (Brightwire) 56
-147 TX-001147 2026-12-13 17:33:25 31 PA-BRS-02I Paint Brush 2in 1 Main Warehouse 1 Juan Dela Cruz IN 19 19 25 44 Supplier delivery PO-1055 (Greenfield) 56
+148 TX-001148 2026-12-13 20:27:58 21 EL-LED-09W LED Bulb 9W Daylight 1 Main Warehouse 2 Maria Santos IN 48 48 112 160 Supplier delivery PO-1056 (Brightwire) 56
+147 TX-001147 2026-12-13 19:37:58 31 PA-BRS-02I Paint Brush 2in 1 Main Warehouse 1 Juan Dela Cruz IN 19 19 25 44 Supplier delivery PO-1055 (Greenfield) 56
 146 TX-001146 2026-12-12 15:14:00 8 PT-DRL-600 Electric Drill 600W 1 Main Warehouse 2 Maria Santos IN 3 3 6 9 Supplier delivery PO-1054 (Pioneer Tools) 56
 
 TransactionId ReferenceNo CreatedAt ProductId SKU ProductName LocationId LocationName AdminId AdminName ChangeType QuantityChanged SignedQuantity StockBefore StockAfter Notes TotalCount
@@ -830,6 +942,68 @@ TransactionId ReferenceNo CreatedAt ProductId SKU ProductName LocationId Locatio
 133 TX-001133 2026-12-08 13:17:00 24 PL-PVC-100 PVC Pipe 1in x 3m 2 Front Store 2 Maria Santos ADJUSTMENT 2 -2 51 49 Shrinkage 7
 96 TX-001096 2026-11-08 15:23:00 34 GD-HSE-15M Garden Hose 15m 2 Front Store 2 Maria Santos ADJUSTMENT 3 -3 7 4 Cycle count fix 7
 86 TX-001086 2026-11-03 12:27:00 30 PA-ENM-01L Gloss Enamel Paint 1L 5 Paint Storage 1 Juan Dela Cruz ADJUSTMENT 2 -2 21 19 Shrinkage 7
+```
+
+### sp_GetTransactionTotals
+
+**Purpose.** The summary line above the Stock movements table: totals for every row that matches the filters. (read procedure)
+
+**Parameters.**
+
+| Name | Type | Default | Meaning |
+|---|---|---|---|
+| `@Search` | NVARCHAR(151) | `NULL` | Text to look for in the SKU, product name, notes or slip number (`%`, `_`, `[`, `\` are matched as plain characters). |
+| `@ChangeType` | VARCHAR(11) | `NULL` | `IN`, `OUT` or `ADJUSTMENT`. NULL = all. |
+| `@ProductId` | INT | `NULL` | Only this product. NULL = all. |
+| `@LocationId` | INT | `NULL` | Only this location. NULL = all. |
+| `@FromDate` | DATE | `NULL` | First day to include. NULL = no start. |
+| `@ToDate` | DATE | `NULL` | Last day to include (the whole day counts). NULL = no end. |
+
+**What happens inside.**
+
+1. Trim and check the parameters the same way as sp_GetTransactionHistory: search text at most 150 characters, a valid change type, `@FromDate` not after `@ToDate` (50005).
+2. Build the safe `LIKE` pattern for the search text.
+3. Select one row from `vw_TransactionHistory` with the filters and no paging, so the totals cover all pages, not only the visible one.
+4. Add up units and rows for IN and OUT, and the signed net for ADJUSTMENT. Every number is 0 (never NULL) when nothing matches.
+
+**Result.** one row: InUnits, InCount, OutUnits, OutCount, AdjustNet (signed, can be negative), AdjustCount, Movements (all matching rows). Every number is 0 when nothing matches.
+
+**Errors.** 
+
+- 50005: Search text is too long. / Change type must be IN, OUT or ADJUSTMENT. / The from date cannot be after the to date.
+
+**Touches.** View: vw_TransactionHistory.
+
+**Called by.** `StockRepository.GetTransactionTotalsAsync` on Stock movements
+
+**Example.**
+
+```sql
+-- the same filters as the history screen: search "delivery", IN movements
+EXEC dbo.sp_GetTransactionTotals @Search = N'delivery', @ChangeType = 'IN';
+
+-- no filter at all (the whole ledger)
+EXEC dbo.sp_GetTransactionTotals;
+
+-- from date after to date
+EXEC dbo.sp_GetTransactionTotals @FromDate = '2026-02-01', @ToDate = '2026-01-01';
+```
+
+Real output (from `database\sp_demo.sql`):
+
+```text
+-- search "delivery", IN movements:
+InUnits InCount OutUnits OutCount AdjustNet AdjustCount Movements
+------- ------- -------- -------- --------- ----------- ---------
+1825 56 0 0 0 0 56
+
+-- no filter:
+InUnits InCount OutUnits OutCount AdjustNet AdjustCount Movements
+------- ------- -------- -------- --------- ----------- ---------
+1851 65 505 78 -4 7 150
+
+-- from date after to date:
+error 50005: The from date cannot be after the to date.
 ```
 
 ### sp_GetLowStockAlerts
@@ -842,10 +1016,10 @@ None.
 
 **What happens inside.**
 
-1. Select the columns from `vw_LowStockAlerts` (active products at or below the reorder level).
+1. Select the columns from `vw_LowStockAlerts` (active products at or below the reorder level). The view also gives `UnitPrice` and `RestockCost` (= ShortBy x UnitPrice), so the Low stock screen needs no second call.
 2. Sort OUT first, then the biggest shortfall (`ShortBy`) first, then name.
 
-**Result.** vw_LowStockAlerts columns, ordered OUT first, ShortBy DESC, ProductName
+**Result.** vw_LowStockAlerts columns (including UnitPrice and RestockCost = ShortBy x UnitPrice), ordered OUT first, ShortBy DESC, ProductName
 
 **Errors.** none.
 
@@ -862,16 +1036,16 @@ EXEC dbo.sp_GetLowStockAlerts;
 Real output (from `database\sp_demo.sql`):
 
 ```text
-ProductId SKU ProductName CategoryName SupplierId SupplierName SupplierContact SupplierEmail SupplierPhone CurrentStock ReorderLevel ShortBy StockStatus
---------- --- ----------- ------------ ---------- ------------ --------------- ------------- ------------- ------------ ------------ ------- -----------
-23 EL-TAP-BLK Electrical Tape Black Electrical 4 Brightwire Electrical Supply Carla Mendoza orders@brightwire.ph +63 928 417 6052 0 30 30 OUT
-6 HT-HSW-012 Hacksaw 12in Frame Hand Tools 1 Manila Hardware Trading Corp. Ramon Dela Cruz ramon@manilahardware.ph +63 2 8721 4410 0 6 6 OUT
-15 FS-SCR-W08 Wood Screws #8 x 1in (100pcs) Fasteners 3 Lucky Fasteners Supply Benny Tan benny@luckyfasteners.ph +63 2 8363 2275 18 25 7 LOW
-19 EL-BRK-20A Circuit Breaker 20A 1-Pole Electrical 4 Brightwire Electrical Supply Carla Mendoza orders@brightwire.ph +63 928 417 6052 4 10 6 LOW
-28 PL-CMT-250 PVC Solvent Cement 250ml Plumbing 5 AquaFlow Plumbing Depot Eduardo Villanueva edu@aquaflow.ph +63 2 8535 6091 7 12 5 LOW
-2 HT-SCR-PH2 Phillips Screwdriver #2 Hand Tools 1 Manila Hardware Trading Corp. Ramon Dela Cruz ramon@manilahardware.ph +63 2 8721 4410 8 12 4 LOW
-36 GD-SPR-02L Hand Sprayer 2L Garden & Outdoor 6 Greenfield Paint & Garden Wholesale Teresa Aquino teresa@greenfieldwholesale.ph +63 939 276 1840 4 6 2 LOW
-9 PT-GRD-004 Angle Grinder 4in Power Tools 2 Pioneer Tools & Machinery Inc. Liza Fernandez sales@pioneertools.ph +63 917 842 3306 3 4 1 LOW
+ProductId SKU ProductName CategoryName SupplierId SupplierName SupplierContact SupplierEmail SupplierPhone CurrentStock ReorderLevel ShortBy StockStatus UnitPrice RestockCost
+--------- --- ----------- ------------ ---------- ------------ --------------- ------------- ------------- ------------ ------------ ------- ----------- --------- -----------
+23 EL-TAP-BLK Electrical Tape Black Electrical 4 Brightwire Electrical Supply Carla Mendoza orders@brightwire.ph +63 928 417 6052 0 30 30 OUT 35.00 1050.00
+6 HT-HSW-012 Hacksaw 12in Frame Hand Tools 1 Manila Hardware Trading Corp. Ramon Dela Cruz ramon@manilahardware.ph +63 2 8721 4410 0 6 6 OUT 260.00 1560.00
+15 FS-SCR-W08 Wood Screws #8 x 1in (100pcs) Fasteners 3 Lucky Fasteners Supply Benny Tan benny@luckyfasteners.ph +63 2 8363 2275 18 25 7 LOW 70.00 490.00
+19 EL-BRK-20A Circuit Breaker 20A 1-Pole Electrical 4 Brightwire Electrical Supply Carla Mendoza orders@brightwire.ph +63 928 417 6052 4 10 6 LOW 285.00 1710.00
+28 PL-CMT-250 PVC Solvent Cement 250ml Plumbing 5 AquaFlow Plumbing Depot Eduardo Villanueva edu@aquaflow.ph +63 2 8535 6091 7 12 5 LOW 120.00 600.00
+2 HT-SCR-PH2 Phillips Screwdriver #2 Hand Tools 1 Manila Hardware Trading Corp. Ramon Dela Cruz ramon@manilahardware.ph +63 2 8721 4410 8 12 4 LOW 95.00 380.00
+36 GD-SPR-02L Hand Sprayer 2L Garden & Outdoor 6 Greenfield Paint & Garden Wholesale Teresa Aquino teresa@greenfieldwholesale.ph +63 939 276 1840 4 6 2 LOW 210.00 420.00
+9 PT-GRD-004 Angle Grinder 4in Power Tools 2 Pioneer Tools & Machinery Inc. Liza Fernandez sales@pioneertools.ph +63 917 842 3306 3 4 1 LOW 2150.00 2150.00
 ```
 
 ### sp_GetRecentMovements
@@ -910,9 +1084,9 @@ Real output (from `database\sp_demo.sql`):
 ```text
 TransactionId ReferenceNo CreatedAt ProductId SKU ProductName LocationId LocationName AdminId AdminName ChangeType QuantityChanged SignedQuantity StockBefore StockAfter Notes
 ------------- ----------- --------- --------- --- ----------- ---------- ------------ ------- --------- ---------- --------------- -------------- ----------- ---------- -----
-150 TX-001150 2026-12-13 20:18:25 6 HT-HSW-012 Hacksaw 12in Frame 3 Shelf A 2 Maria Santos OUT 4 -4 4 0 Contractor bulk order
-149 TX-001149 2026-12-13 19:23:25 9 PT-GRD-004 Angle Grinder 4in 3 Shelf A 2 Maria Santos OUT 3 -3 6 3 Contractor bulk order
-148 TX-001148 2026-12-13 18:23:25 21 EL-LED-09W LED Bulb 9W Daylight 1 Main Warehouse 2 Maria Santos IN 48 48 112 160 Supplier delivery PO-1056 (Brightwire)
+150 TX-001150 2026-12-13 22:22:58 6 HT-HSW-012 Hacksaw 12in Frame 3 Shelf A 2 Maria Santos OUT 4 -4 4 0 Contractor bulk order
+149 TX-001149 2026-12-13 21:27:58 9 PT-GRD-004 Angle Grinder 4in 3 Shelf A 2 Maria Santos OUT 3 -3 6 3 Contractor bulk order
+148 TX-001148 2026-12-13 20:27:58 21 EL-LED-09W LED Bulb 9W Daylight 1 Main Warehouse 2 Maria Santos IN 48 48 112 160 Supplier delivery PO-1056 (Brightwire)
 ```
 
 ## 5.4 Dashboard
@@ -930,13 +1104,13 @@ None.
 1. Select from `vw_InventoryOverview` where `IsActive = 1`.
 2. Count the products, add up the units and the stock value.
 3. `LowStockCount` counts LOW plus OUT (products that need reordering); `OutOfStockCount` counts OUT only.
-4. `MovementsLast7Days` counts StockTransactions rows from the last 7 days.
+4. `MovementsLast7Days` counts the rows of `vw_TransactionHistory` from the last 7 days.
 
 **Result.** one row: TotalActiveProducts, TotalStockUnits, TotalInventoryValue, LowStockCount (LOW + OUT), OutOfStockCount, MovementsLast7Days
 
 **Errors.** none.
 
-**Touches.** View: vw_InventoryOverview. Table: StockTransactions (count only).
+**Touches.** Views: vw_InventoryOverview and vw_TransactionHistory. No table is read directly.
 
 **Called by.** `DashboardRepository.GetSummaryAsync` on Dashboard
 
@@ -952,6 +1126,69 @@ Real output (from `database\sp_demo.sql`):
 TotalActiveProducts TotalStockUnits TotalInventoryValue LowStockCount OutOfStockCount MovementsLast7Days
 ------------------- --------------- ------------------- ------------- --------------- ------------------
 38 1342 266616.00 8 2 22
+```
+
+### sp_GetStockFlow
+
+**Purpose.** Units in, units out and net count changes for each of the last days, for the Dashboard Stock flow chart. (read procedure)
+
+**Parameters.**
+
+| Name | Type | Default | Meaning |
+|---|---|---|---|
+| `@Days` | INT | `14` | How many days to return, today included, 1 to 90. Default 14. |
+
+**What happens inside.**
+
+1. Refuse `@Days` that is NULL or outside 1 to 90 (50005).
+2. Build a list of the last `@Days` dates, today included, with a small counting list (a recursive CTE).
+3. Left join the list to `vw_DailyStockFlow`. A day with no movement gets 0 in every column.
+4. Sort oldest first.
+
+**Result.** @Days rows, oldest first: Day, StockIn, StockOut, AdjustNet, Movements (reads vw_DailyStockFlow)
+
+**Errors.** 
+
+- 50005: Days must be from 1 to 90.
+
+**Touches.** View: vw_DailyStockFlow.
+
+**Called by.** `DashboardRepository.GetStockFlowAsync` on Dashboard (Stock flow)
+
+**Example.**
+
+```sql
+-- the last 7 days
+EXEC dbo.sp_GetStockFlow @Days = 7;
+
+-- default, 14 days (the demo prints only a summary of the 14 rows)
+EXEC dbo.sp_GetStockFlow;
+
+-- out of range
+EXEC dbo.sp_GetStockFlow @Days = 0;
+```
+
+Real output (from `database\sp_demo.sql`):
+
+```text
+-- 7 days:
+Day StockIn StockOut AdjustNet Movements
+--- ------- -------- --------- ---------
+2026-12-07 0 31 0 2
+2026-12-08 21 49 -2 4
+2026-12-09 23 40 0 5
+2026-12-10 13 8 0 3
+2026-12-11 0 10 0 1
+2026-12-12 15 27 0 3
+2026-12-13 67 7 0 4
+
+-- default 14 days (the demo prints a summary of the rows):
+Rows FirstDay LastDay Movements
+---- -------- ------- ---------
+14 2026-11-30 2026-12-13 28
+
+-- @Days = 0:
+error 50005: Days must be from 1 to 90.
 ```
 
 ### sp_GetStockValueByCategory
@@ -1030,9 +1267,9 @@ Real output (from `database\sp_demo.sql`):
 ```text
 CategoryId Name Description ProductCount CreatedAt
 ---------- ---- ----------- ------------ ---------
-4 Electrical Wire, breakers, outlets, bulbs and cords 6 2026-08-15 20:43:25
-3 Fasteners Nails, screws, bolts and anchors 5 2026-08-15 20:43:25
-7 Garden & Outdoor Hoses, shovels and sprayers 3 2026-08-15 20:43:25
+4 Electrical Wire, breakers, outlets, bulbs and cords 6 2026-08-15 22:47:58
+3 Fasteners Nails, screws, bolts and anchors 5 2026-08-15 22:47:58
+7 Garden & Outdoor Hoses, shovels and sprayers 3 2026-08-15 22:47:58
 ```
 
 ### sp_AddCategory
@@ -1206,9 +1443,9 @@ Real output (from `database\sp_demo.sql`):
 ```text
 SupplierId Name ContactPerson Email Phone ProductCount CreatedAt
 ---------- ---- ------------- ----- ----- ------------ ---------
-5 AquaFlow Plumbing Depot Eduardo Villanueva edu@aquaflow.ph +63 2 8535 6091 5 2026-08-15 20:43:25
-4 Brightwire Electrical Supply Carla Mendoza orders@brightwire.ph +63 928 417 6052 6 2026-08-15 20:43:25
-6 Greenfield Paint & Garden Wholesale Teresa Aquino teresa@greenfieldwholesale.ph +63 939 276 1840 7 2026-08-15 20:43:25
+5 AquaFlow Plumbing Depot Eduardo Villanueva edu@aquaflow.ph +63 2 8535 6091 5 2026-08-15 22:47:58
+4 Brightwire Electrical Supply Carla Mendoza orders@brightwire.ph +63 928 417 6052 6 2026-08-15 22:47:58
+6 Greenfield Paint & Garden Wholesale Teresa Aquino teresa@greenfieldwholesale.ph +63 939 276 1840 7 2026-08-15 22:47:58
 ```
 
 ### sp_AddSupplier
@@ -1383,11 +1620,11 @@ Real output (from `database\sp_demo.sql`):
 ```text
 LocationId Name Section TransactionCount CreatedAt
 ---------- ---- ------- ---------------- ---------
-2 Front Store Sales floor 41 2026-08-15 20:43:25
-1 Main Warehouse Receiving and bulk storage 57 2026-08-15 20:43:25
-5 Paint Storage Paint, thinners and sealants 9 2026-08-15 20:43:25
-3 Shelf A Hand and power tools 20 2026-08-15 20:43:25
-4 Shelf B Fasteners and electrical 23 2026-08-15 20:43:25
+2 Front Store Sales floor 41 2026-08-15 22:47:58
+1 Main Warehouse Receiving and bulk storage 57 2026-08-15 22:47:58
+5 Paint Storage Paint, thinners and sealants 9 2026-08-15 22:47:58
+3 Shelf A Hand and power tools 20 2026-08-15 22:47:58
+4 Shelf B Fasteners and electrical 23 2026-08-15 22:47:58
 ```
 
 ### sp_AddLocation
@@ -1531,34 +1768,34 @@ screen  ->  stored procedure  ->  view  ->  table
             (sp_GetProducts)    (vw_InventoryOverview)   (Products, Categories, Suppliers)
 ```
 
-- A **view** is a saved `SELECT`. It joins tables and works out values (stock value, status OK/LOW/OUT, signed quantity) in one place. All 8 views are listed in [DDR.md](DDR.md#views).
-- A **read procedure** selects from a view and adds the filtering, sorting and paging, and checks its parameters. Ten of the twelve read procedures read only views. `sp_GetDashboardSummary` also counts rows in StockTransactions, and `sp_GetAdminForLogin` reads Admins directly because no view may expose the password hash.
+- A **view** is a saved `SELECT`. It joins tables and works out values (stock value, status OK/LOW/OUT, signed quantity) in one place. All 9 views are listed in [DDR.md](DDR.md#views).
+- A **read procedure** selects from a view and adds the filtering, sorting and paging, and checks its parameters. 15 of the 16 read procedures read only views; `sp_GetAdminForLogin` reads Admins directly because no view may expose the password hash.
 - A **write procedure** checks the input and changes the tables inside a transaction.
 
-**Ownership chaining.** `security.sql` creates the login `invtracker_app` and the role `app_executor`. The role gets `SELECT` on the views, `EXECUTE` on the 29 procedures, and an explicit `DENY` on all 6 tables and on the sequence. This still works because every view, procedure, table and the sequence belong to the same owner, `dbo`, in the same database. When a procedure owned by `dbo` reads or writes a table owned by `dbo`, SQL Server checks the permission on the procedure only, not on the table. So `invtracker_app` can run `sp_RecordStockMovement` (which updates Products and inserts into StockTransactions), but a plain `SELECT * FROM dbo.Products` from the same login fails with error 229. `security.sql` proves this with `EXECUTE AS USER`.
+**Ownership chaining.** `security.sql` creates the login `invtracker_app` and the role `app_executor`. The role gets `EXECUTE` on the 33 procedures and nothing else: no `SELECT` on any view, and an explicit `DENY` on all 6 tables and on the sequence. This is least privilege, and it works because of ownership chaining: every view, procedure, table and the sequence belong to the same owner, `dbo`, in the same database. When a procedure owned by `dbo` reads a view or a table owned by `dbo`, SQL Server checks the permission on the procedure only, not on the view or table behind it. The app never queries a view itself (its procedures do), so a `SELECT` grant on the views would only add risk. So `invtracker_app` can run `sp_RecordStockMovement` (which updates Products and inserts into StockTransactions) and `sp_GetProducts` (which reads `vw_InventoryOverview`), but a plain `SELECT * FROM dbo.Products` or `SELECT * FROM dbo.vw_InventoryOverview` from the same login fails with error 229. `security.sql` proves this with `EXECUTE AS USER`. This holds when the app uses `invtracker_app`; `setup.ps1` sets it up, and on a Windows-only server it falls back to Windows sign-in (see Q1 below).
 
 ## 7. Defense cheat sheet
 
-**Q1. Why is there SQL in your C# code?**
+**Q1. Why does `sp_GetAdminForLogin` read the Admins table directly when the other read procedures use views?**
 
-There is none. Every screen calls a stored procedure by name with `CommandType.StoredProcedure`, and passes the parameters as values. The procedures hold all the rules. The login the app uses can run the 29 procedures and the 8 views, and is denied every table, so even a mistake in the C# could not read or change a table.
+On purpose. `vw_AdminList` leaves out `PasswordHash`, so no view ever exposes the hash. The one procedure that must return the hash reads the table, and the restricted login can only run that procedure, not `SELECT` from Admins. So 15 of the 16 read procedures read only views; `sp_GetAdminForLogin` reads Admins directly because no view may expose the password hash. `sys.sql_expression_dependencies` shows it: it lists no other read procedure that references a table. The same holds for the whole app: there is no SQL text in the C# code, every screen calls a stored procedure, and when the app uses `invtracker_app` (`setup.ps1` sets this up; on a Windows-only server it falls back to Windows sign-in) the login cannot read or change any table or view, so even a mistake in the C# could not touch them.
 
-**Q2. Walk me through sp_RecordStockMovement. How does it stop negative stock and two people selling the last item at once?**
+**Q2. Walk me through `sp_RecordStockMovement`. What stops two cashiers selling the last hammer?**
 
-It starts a transaction and reads the product row `WITH (UPDLOCK, HOLDLOCK)`, which locks the row until commit, so a second cashier waits. It checks the product exists and is not archived, the location exists, and the admin exists and is active. For OUT it raises 50003 if the quantity is more than the stock on hand. Then it updates `Products.CurrentStock`, inserts the ledger row (with the next slip number) and commits. Any error goes to `CATCH`, which rolls back and re-throws. `XACT_ABORT ON` makes sure nothing half-done stays. The CHECKs `CK_Products_CurrentStock` and `CK_StockTransactions_StockMath` are a second safety net. Demo: `EXEC dbo.sp_RecordStockMovement @ProductId = 1, @LocationId = 2, @AdminId = 1, @ChangeType = 'OUT', @Quantity = 999;` returns error 50003.
+It opens a transaction and reads the product `WITH (UPDLOCK, HOLDLOCK)`, so a second call for the same product waits until the first commits. It checks that the product exists (50001) and is not archived (50006), that the location exists, and that the admin exists and is active. OUT more than the stock raises 50003 "Only N available". It then updates `CurrentStock`, inserts the ledger row (the slip number comes from the sequence DEFAULT), returns TransactionId, StockBefore, StockAfter and ReferenceNo, and commits. Any error goes to `CATCH`: ROLLBACK, then THROW. `XACT_ABORT ON` guarantees nothing half-done stays. `CK_Products_CurrentStock` and `CK_StockTransactions_StockMath` are the second net. Demo: `EXEC dbo.sp_RecordStockMovement @ProductId = 1, @LocationId = 2, @AdminId = 1, @ChangeType = 'OUT', @Quantity = 999;` returns error 50003.
 
-**Q3. Is storing CurrentStock a 3NF violation? What about StockBefore and StockAfter? Why does StockTransactions have a UNIQUE constraint?**
+**Q3. Isn't `CurrentStock` a 3NF violation? And why put a UNIQUE on a column filled by a DEFAULT?**
 
-Both are planned redundancies, and each is kept safe by a CHECK and by a single write procedure. `CurrentStock` could be worked out from the ledger, but it is stored for fast reads. Only `sp_RecordStockMovement` (and the opening stock in `sp_AddProduct`) changes it, in the same transaction as the ledger row. `StockBefore` and `StockAfter` repeat the previous row's numbers and `QuantityChanged` equals the difference. They are kept so every row proves its own arithmetic, and `CK_StockTransactions_StockMath` makes it impossible for them to disagree. The UNIQUE constraint is on the slip number `ReferenceNo` (`UQ_StockTransactions_ReferenceNo`), a business key that is printed on the movement slip and comes from the sequence `seq_StockTransactionRef`.
+`CurrentStock` can be worked out from the ledger, so it is a planned redundancy kept for fast reads. It cannot drift because only `sp_RecordStockMovement` (and the opening stock in `sp_AddProduct`) changes it, in the same transaction as the ledger row, and `tests.sql` checks that it equals the last `StockAfter` for every product. `StockBefore`, `StockAfter` and `QuantityChanged` are the second planned redundancy; `CK_StockTransactions_StockMath` makes it impossible for them to disagree. `ReferenceNo` is the printed slip number, a real business key. The DEFAULT takes `NEXT VALUE FOR seq_StockTransactionRef`, so two rows can never share a slip. `UQ_StockTransactions_ReferenceNo` guarantees that even if someone inserts a value by hand.
 
-**Q4. What does your trigger do, and why INSTEAD OF rather than AFTER?**
+**Q4. You have a Locations table. How many units of a product are on Shelf A?**
+
+The database cannot say, and that is a design decision. It stores one stock figure per product for the whole shop, which is right for a single-site store. `LocationId` on StockTransactions records where each movement happened (receiving bay, front store, a shelf), which is enough for an audit trail. Per-location stock would need a `ProductStock (ProductId, LocationId, Quantity)` table with a composite primary key and a `CHECK (Quantity >= 0)`, kept by the same `sp_RecordStockMovement`, with `Products.CurrentStock` as the sum. We left it out to keep one source of truth.
+
+**Q5. What happens when you deactivate an admin, and how is the database itself protected?**
+
+`sp_SetAdminActive` sets `IsActive = 0`. It refuses to deactivate yourself or the last active admin (50005) and locks the active admins while it checks. A deactivated admin cannot sign in (`sp_GetAdminForLogin` returns `IsActive`) and cannot record stock (`sp_RecordStockMovement` refuses). An open session is signed out within about a minute: the app asks `sp_GetAdminStatus` for the login cookie (at most once a minute) and for every open Blazor session (every minute), and signs the admin out when there is no row or `IsActive = 0`. The movements that admin recorded stay, because the foreign key is NO ACTION and the trigger makes the ledger append-only. At the database level the app connects as `invtracker_app` in role `app_executor`: `EXECUTE` on 33 procedures, no `SELECT` on any view, and `DENY` on all 6 tables and on the sequence. This works by ownership chaining (everything is owned by `dbo`), and `security.sql` proves it with `EXECUTE AS USER` (error 229 for `SELECT * FROM dbo.Products` and for `SELECT * FROM dbo.vw_InventoryOverview`). `backup.sql` runs `DBCC CHECKDB`, a full backup `WITH CHECKSUM`, a log backup (FULL recovery), then `RESTORE VERIFYONLY`.
+
+**More questions. What does your trigger do, and why INSTEAD OF rather than AFTER?**
 
 `trg_StockTransactions_BlockChanges` fires `INSTEAD OF UPDATE, DELETE` on StockTransactions and throws 50007. Because it is INSTEAD OF, the change is never applied, so nothing has to be undone. The ledger is the audit trail, so it is append-only. A mistake is fixed by recording a new ADJUSTMENT. Demo: `UPDATE dbo.StockTransactions SET Notes = N'edited' WHERE Id = 1;` returns error 50007.
-
-**Q5. How are users and the database secured, and how would you recover from a crash?**
-
-Passwords are stored only as ASP.NET Core `PasswordHasher` hashes, and `vw_AdminList` leaves the hash out. `security.sql` creates the login `invtracker_app` with password policy on. It is in the role `app_executor`, which can run the 8 views and 29 procedures and is denied the 6 tables and the sequence. This works because of ownership chaining. The script proves it with `EXECUTE AS USER`: a `SELECT` on `dbo.Products` fails with error 229 while the view works. `backup.sql` runs `DBCC CHECKDB`, takes a full backup with `CHECKSUM` and a log backup (the database is in FULL recovery), and then runs `RESTORE VERIFYONLY`. The commented restore examples at the end of the file bring the database back, including a restore as a copy that was run and checked.
-
-**Q6. How do you stop a deactivated or the last admin from locking everyone out?**
-
-`sp_SetAdminActive` refuses to deactivate your own account and refuses to deactivate the last active admin (both error 50005). It locks the other active admins while it checks, so two admins cannot disable each other at the same moment. `sp_GetAdminForLogin` returns `IsActive`, so a deactivated admin cannot sign in, and `sp_RecordStockMovement` refuses a deactivated admin.
