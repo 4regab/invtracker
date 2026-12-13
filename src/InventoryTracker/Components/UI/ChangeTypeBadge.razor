@@ -1,0 +1,11 @@
+<span class="badge badge-@Tone">
+    <Icon Name="@IconName" Class="size-3.5" Stroke="2" />@Fmt.ChangeTypeLabel(ChangeType)
+</span>
+
+@code {
+    /// <summary>"IN", "OUT" or "ADJUSTMENT".</summary>
+    [Parameter, EditorRequired] public string ChangeType { get; set; } = "IN";
+
+    private string Tone => ChangeType switch { "IN" => "in", "OUT" => "out", _ => "adj" };
+    private string IconName => ChangeType switch { "IN" => "arrow-down-to-line", "OUT" => "arrow-up-from-line", _ => "sliders" };
+}

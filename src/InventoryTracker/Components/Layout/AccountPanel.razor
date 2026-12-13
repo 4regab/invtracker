@@ -1,0 +1,30 @@
+<div class="flex items-center gap-3 px-1 pb-2">
+    <span class="grid size-9 shrink-0 place-items-center rounded-full bg-brand-100 font-display text-sm font-semibold text-brand-800" aria-hidden="true">@Initials</span>
+    <div class="min-w-0">
+        <p class="truncate text-sm font-medium">@name</p>
+        <p class="truncate text-xs text-ink-soft">@email</p>
+    </div>
+</div>
+<form method="post" action="/logout">
+    <AntiforgeryToken />
+    <button type="submit" class="btn btn-ghost w-full justify-start">
+        <Icon Name="log-out" />Sign out
+    </button>
+</form>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private string name = "";
+    private string email = "";
+
+    private string Initials => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthState is null) return;
+        var user = (await AuthState).User;
+        name = user.Identity?.Name ?? "";
+        email = user.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value ?? "";
+    }
+}

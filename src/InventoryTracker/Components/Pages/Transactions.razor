@@ -1,0 +1,396 @@
+﻿@page "/transactions"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using System.Globalization
+@using Microsoft.AspNetCore.WebUtilities
+@inject StockRepository Stock
+@inject CatalogRepository Catalog
+@inject StockMovementLauncher Launcher
+@inject NavigationManager Nav
+@inject IJSRuntime Js
+
+<PageHeader Title="Stock movements" Description="@(Result is null ? "Every stock in, stock out and count correction." : $"{Fmt.Number(Result.Total)} {(Result.Total == 1 ? "movement" : "movements")}{(Applied.HasFilters ? " match your filters" : " on record")}")">
+    <Actions>
+        <a class="btn btn-secondary" href="@ExportHref" download data-enhance-nav="false">
+            <Icon Name="download" Class="size-4" Stroke="2" />Export CSV
+        </a>
+        <button type="button" class="btn btn-primary" @onclick="@(() => Launcher.Open())">
+            <Icon Name="plus" Class="size-4" Stroke="2" />Record movement
+        </button>
+    </Actions>
+</PageHeader>
+
+<section class="card mb-4 space-y-3 p-4" aria-label="Filters">
+    <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div class="min-w-0 flex-1">
+            <SearchInput Value="@Applied.Search" ValueChanged="OnSearch" Placeholder="Search SKU, product or notes" Label="Search movements" />
+        </div>
+        <div class="grid grid-cols-4 gap-1 rounded-control bg-sunken p-1 lg:w-80" role="group" aria-label="Movement type">
+            @foreach (var f in TypeFilters)
+            {
+                <button type="button" class="@TypeButtonClass(f.Code)" aria-pressed="@(Applied.Type == f.Code ? "true" : "false")" aria-label="@f.Label"
+                        @onclick="() => OnType(f.Code)" @key="f.Label">@f.Short</button>
+            }
+        </div>
+    </div>
+    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
+        <div>
+            <label for="tx-location" class="label">Location</label>
+            <select id="tx-location" class="input" value="@(Applied.LocationId?.ToString() ?? "")" @onchange="OnLocation">
+                <option value="">All locations</option>
+                @foreach (var l in Locations)
+                {
+                    <option value="@l.LocationId" @key="l.LocationId">@l.Name</option>
+                }
+            </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3 sm:contents">
+            <div class="min-w-0">
+                <label for="tx-from" class="label">From</label>
+                <input id="tx-from" type="date" class="input px-2 sm:px-3" value="@DateText(Applied.From)" max="@DateText(Applied.To)" @onchange="OnFrom" />
+            </div>
+            <div class="min-w-0">
+                <label for="tx-to" class="label">To</label>
+                <input id="tx-to" type="date" class="input px-2 sm:px-3" value="@DateText(Applied.To)" min="@DateText(Applied.From)" @onchange="OnTo" />
+            </div>
+        </div>
+        <div>
+            <button type="button" class="btn btn-ghost w-full lg:w-auto" disabled="@(!Applied.HasFilters)" @onclick="ClearFilters">
+                <Icon Name="x" Class="size-4" />Clear filters
+            </button>
+        </div>
+    </div>
+    @if (Applied.From is { } f1 && Applied.To is { } t1 && f1 > t1)
+    {
+        <p class="validation-message" role="alert">The start date is after the end date, so nothing can match. Change one of them.</p>
+    }
+</section>
+
+<div id="tx-results" tabindex="-1" class="scroll-mt-20 outline-none">
+    @if (loadError is not null)
+    {
+        <div class="card">
+            <EmptyState Title="Movements could not be loaded" Description="@loadError" IconName="alert-triangle">
+                <button type="button" class="btn btn-secondary" @onclick="ReloadAsync">Try again</button>
+            </EmptyState>
+        </div>
+    }
+    else if (Result is null)
+    {
+        <div class="card space-y-4 p-5" aria-busy="true" aria-label="Loading movements">
+            @for (var i = 0; i < 6; i++)
+            {
+                <div class="flex items-center gap-4"><Skeleton Class="h-5 w-24" /><Skeleton Class="h-5 flex-1" /><Skeleton Class="h-5 w-16" /></div>
+            }
+        </div>
+    }
+    else if (Result.Total == 0)
+    {
+        <div class="card">
+            @if (Applied.HasFilters)
+            {
+                <EmptyState Title="No movements match" Description="Try a different search or widen the dates." IconName="search">
+                    <button type="button" class="btn btn-secondary" @onclick="ClearFilters">Clear filters</button>
+                </EmptyState>
+            }
+            else
+            {
+                <EmptyState Title="No movements yet" Description="Record the first stock in or stock out to start the ledger." IconName="arrow-left-right">
+                    <button type="button" class="btn btn-primary" @onclick="@(() => Launcher.Open())">Record movement</button>
+                </EmptyState>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="card overflow-hidden transition-opacity @(loading ? "opacity-60" : null)" aria-busy="@(loading ? "true" : "false")">
+            <table class="ledger hidden md:table [&_td]:px-3 [&_th]:px-3 xl:[&_td]:px-4 xl:[&_th]:px-4">
+                <caption class="sr-only">Stock movements, newest first</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Date</th>
+                        <th scope="col">Product</th>
+                        <th scope="col">Type</th>
+                        <th scope="col" class="num">Change</th>
+                        <th scope="col" class="num">Stock</th>
+                        <th scope="col">Location</th>
+                        <th scope="col" class="hidden xl:table-cell">Notes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in Result.Items)
+                    {
+                        <tr @key="t.TransactionId">
+                            <td class="whitespace-nowrap">
+                                <time datetime="@t.CreatedAt.ToString("s", CultureInfo.InvariantCulture)">
+                                    <span class="block">@Fmt.Date(t.CreatedAt)</span>
+                                    <span class="block text-xs text-ink-soft">@Time(t.CreatedAt)</span>
+                                </time>
+                            </td>
+                            <td class="w-full max-w-0">
+                                <span class="block truncate font-medium" title="@t.ProductName">@t.ProductName</span>
+                                <span class="sku block">@t.SKU</span>
+                                @if (!string.IsNullOrWhiteSpace(t.Notes))
+                                {
+                                    <span class="mt-0.5 block truncate text-xs text-ink-soft xl:hidden" title="@t.Notes">@t.Notes</span>
+                                }
+                            </td>
+                            <td><ChangeTypeBadge ChangeType="@t.ChangeType" /></td>
+                            <td class="num font-mono font-medium whitespace-nowrap @QtyTone(t.ChangeType)">@Fmt.Signed(t.SignedQuantity)</td>
+                            <td class="num font-mono whitespace-nowrap text-ink-soft">@Fmt.Number(t.StockBefore) &rarr; <span class="font-medium text-ink">@Fmt.Number(t.StockAfter)</span></td>
+                            <td class="whitespace-nowrap">
+                                <span class="block">@t.LocationName</span>
+                                <span class="block text-xs text-ink-soft">@t.AdminName</span>
+                            </td>
+                            <td class="hidden max-w-60 xl:table-cell">
+                                @if (!string.IsNullOrWhiteSpace(t.Notes))
+                                {
+                                    <span class="block truncate text-ink-soft" title="@t.Notes">@t.Notes</span>
+                                }
+                                else
+                                {
+                                    <span class="text-ink-faint" aria-label="No notes">&mdash;</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <ul class="divide-y divide-line md:hidden">
+                @foreach (var t in Result.Items)
+                {
+                    <li class="px-4 py-3.5" @key="t.TransactionId">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <p class="truncate font-medium">@t.ProductName</p>
+                                <p class="sku">@t.SKU</p>
+                            </div>
+                            <p class="shrink-0 font-mono text-base font-semibold tabular-nums @QtyTone(t.ChangeType)">@Fmt.Signed(t.SignedQuantity)</p>
+                        </div>
+                        <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <ChangeTypeBadge ChangeType="@t.ChangeType" />
+                            <span class="font-mono text-xs tabular-nums text-ink-soft">@Fmt.Number(t.StockBefore) &rarr; <span class="font-medium text-ink">@Fmt.Number(t.StockAfter)</span></span>
+                        </div>
+                        <p class="mt-2 text-xs text-ink-soft">
+                            <time datetime="@t.CreatedAt.ToString("s", CultureInfo.InvariantCulture)">@Fmt.Date(t.CreatedAt), @Time(t.CreatedAt)</time>
+                            &middot; @t.LocationName &middot; @t.AdminName
+                        </p>
+                        @if (!string.IsNullOrWhiteSpace(t.Notes))
+                        {
+                            <p class="mt-1.5 line-clamp-2 text-sm text-ink-soft">@t.Notes</p>
+                        }
+                    </li>
+                }
+            </ul>
+
+            <Pager Page="Applied.Page" PageSize="PageSize" Total="Result.Total" PageChanged="OnPage" />
+        </div>
+    }
+</div>
+
+@code {
+    private const int PageSize = 20;
+
+    private sealed record TypeFilterButton(string? Code, string Short, string Label);
+
+    private static readonly TypeFilterButton[] TypeFilters =
+    [
+        new(null, "All", "All movements"),
+        new("IN", "In", "Stock in"),
+        new("OUT", "Out", "Stock out"),
+        new("ADJUSTMENT", "Adjust", "Adjustments"),
+    ];
+
+    /// <summary>The filters and page the user has applied. Parsed from the query string, which is the single source of truth.</summary>
+    private sealed record Query(string? Search, string? Type, int? LocationId, DateOnly? From, DateOnly? To, int Page)
+    {
+        public bool HasFilters => Search is not null || Type is not null || LocationId is not null || From is not null || To is not null;
+
+        public string Key => string.Join('|', Search, Type, LocationId, From, To, Page);
+
+        public TransactionFilter ToFilter() => new(Search, Type, null, LocationId, From, To);
+    }
+
+    [SupplyParameterFromQuery(Name = "q")] public string? SearchParam { get; set; }
+    [SupplyParameterFromQuery(Name = "type")] public string? TypeParam { get; set; }
+    [SupplyParameterFromQuery(Name = "loc")] public string? LocationParam { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? FromParam { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? ToParam { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public string? PageParam { get; set; }
+
+    // Carried from the server-rendered page to the live page so the data is not loaded twice.
+    [PersistentState] public PagedResult<TransactionRow>? Result { get; set; }
+    [PersistentState] public string? LoadedKey { get; set; }
+    [PersistentState] public List<LocationItem>? LocationData { get; set; }
+
+    private List<LocationItem> Locations => LocationData ?? [];
+
+    private Query Applied { get; set; } = new(null, null, null, null, null, 1);
+    private string? loadError;
+    private bool loading;
+    private int loadSeq;
+    private bool scrollPending;
+    private IJSObjectReference? module;
+    private bool disposed;
+
+    protected override void OnInitialized() => Launcher.Recorded += OnRecorded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var next = ParseQuery();
+        var pageChanged = Applied.Page != next.Page && Applied with { Page = 1 } == next with { Page = 1 };
+        Applied = next;
+
+        if (LocationData is null)
+        {
+            try { LocationData = [.. await Catalog.GetLocationsAsync()]; }
+            catch (AppException) { LocationData = []; }
+        }
+
+        if (Result is null || LoadedKey != next.Key)
+        {
+            await LoadAsync(next);
+            scrollPending = pageChanged && Result is not null;
+        }
+    }
+
+    private Query ParseQuery()
+    {
+        string? type = (TypeParam ?? "").Trim().ToUpperInvariant() switch { "IN" => "IN", "OUT" => "OUT", "ADJUSTMENT" => "ADJUSTMENT", _ => null };
+        int? loc = int.TryParse(LocationParam, NumberStyles.None, CultureInfo.InvariantCulture, out var l) && l > 0 ? l : null;
+        var page = int.TryParse(PageParam, NumberStyles.None, CultureInfo.InvariantCulture, out var p) && p > 0 ? p : 1;
+        var search = string.IsNullOrWhiteSpace(SearchParam) ? null : SearchParam.Trim();
+        if (search is { Length: > 100 }) search = search[..100];
+        return new Query(search, type, loc, ParseDate(FromParam), ParseDate(ToParam), page);
+    }
+
+    private static DateOnly? ParseDate(string? text) =>
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
+
+    private async Task LoadAsync(Query query)
+    {
+        var seq = ++loadSeq;
+        loading = true;
+        loadError = null;
+        try
+        {
+            var result = await Stock.GetTransactionsAsync(query.ToFilter(), query.Page, PageSize);
+            if (seq != loadSeq) return; // a newer request has started; drop this answer
+
+            // A page past the end (for example after a filter change from a bookmarked link) falls back to the last page.
+            var lastPage = Math.Max(1, (int)Math.Ceiling(result.Total / (double)PageSize));
+            if (query.Page > lastPage)
+            {
+                Go(query with { Page = lastPage });
+                return;
+            }
+            Result = result;
+            LoadedKey = query.Key;
+        }
+        catch (AppException ex)
+        {
+            if (seq == loadSeq) loadError = ex.Message;
+        }
+        finally
+        {
+            if (seq == loadSeq) loading = false;
+        }
+    }
+
+    private Task ReloadAsync() => LoadAsync(Applied);
+
+    private async void OnRecorded()
+    {
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                await LoadAsync(Applied);
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    // ---- Filters (each one rewrites the query string; OnParametersSetAsync does the reload) ----
+
+    private void Go(Query q) => Nav.NavigateTo(Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
+    {
+        ["q"] = q.Search,
+        ["type"] = q.Type?.ToLowerInvariant(),
+        ["loc"] = q.LocationId?.ToString(CultureInfo.InvariantCulture),
+        ["from"] = DateText(q.From),
+        ["to"] = DateText(q.To),
+        ["page"] = q.Page > 1 ? q.Page.ToString(CultureInfo.InvariantCulture) : null,
+    }), replace: true);
+
+    private void OnSearch(string? text) => Go(Applied with { Search = string.IsNullOrWhiteSpace(text) ? null : text.Trim(), Page = 1 });
+
+    private void OnType(string? code) => Go(Applied with { Type = code, Page = 1 });
+
+    private void OnLocation(ChangeEventArgs e) =>
+        Go(Applied with { LocationId = int.TryParse(e.Value?.ToString(), out var id) && id > 0 ? id : null, Page = 1 });
+
+    private void OnFrom(ChangeEventArgs e) => Go(Applied with { From = ParseDate(e.Value?.ToString()), Page = 1 });
+
+    private void OnTo(ChangeEventArgs e) => Go(Applied with { To = ParseDate(e.Value?.ToString()), Page = 1 });
+
+    private void OnPage(int page) => Go(Applied with { Page = page });
+
+    private void ClearFilters() => Go(new Query(null, null, null, null, null, 1));
+
+    // ---- Display helpers ----
+
+    private string ExportHref => QueryHelpers.AddQueryString("/export/transactions.csv", new Dictionary<string, string?>
+    {
+        ["q"] = Applied.Search,
+        ["type"] = Applied.Type?.ToLowerInvariant(),
+        ["loc"] = Applied.LocationId?.ToString(CultureInfo.InvariantCulture),
+        ["from"] = DateText(Applied.From),
+        ["to"] = DateText(Applied.To),
+    }.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value));
+
+    private static string? DateText(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string Time(DateTime d) => d.ToString("h:mm tt", Fmt.Ph);
+
+    private static string QtyTone(string changeType) => changeType switch
+    {
+        "IN" => "text-in-ink",
+        "OUT" => "text-out-ink",
+        _ => "text-adj-ink",
+    };
+
+    private string TypeButtonClass(string? code) =>
+        "min-h-10 rounded-control px-1 text-sm font-medium transition-colors " +
+        (Applied.Type == code ? "bg-surface text-ink shadow-card" : "text-ink-soft hover:text-ink");
+
+    // ---- Scroll back to the results after paging ----
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!scrollPending || disposed) return;
+        scrollPending = false;
+        try
+        {
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/Pages/Transactions.razor.js"]);
+            await module.InvokeVoidAsync("scrollToResults", "tx-results");
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        Launcher.Recorded -= OnRecorded;
+        if (module is not null)
+        {
+            try { await module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+    }
+}

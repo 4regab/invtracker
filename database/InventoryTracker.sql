@@ -6,7 +6,7 @@
 
    The script is idempotent: it drops InventoryTrackerDb if it exists,
    then rebuilds everything. Sections:
-     1 Tables     2 Indexes     3 Views     4 Stored procedures     5 Seed data
+     1 Tables     2 Indexes     3 Views     4 Stored procedures     4b Triggers     5 Seed data
 
    Design rules the app follows:
      - The app READS only from the vw_* views.
@@ -14,6 +14,7 @@
      - Business errors use THROW with numbers 50001-50099:
          50001 not found     50002 duplicate       50003 not enough stock
          50004 in use        50005 invalid input   50006 product archived
+         50007 stock history is read-only (trigger)
    ===================================================================== */
 
 USE master;
@@ -1206,6 +1207,30 @@ BEGIN
 END
 GO
 
+/* =====================================================================
+   4b. TRIGGERS
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   trg_StockTransactions_BlockChanges
+   Purpose : Keep the stock ledger append-only. Rows in StockTransactions
+             can be added (through sp_RecordStockMovement) but never
+             changed or removed.
+   Event   : INSTEAD OF UPDATE, DELETE on dbo.StockTransactions.
+   Why     : The ledger is the audit trail. A wrong count is fixed by
+             recording a new ADJUSTMENT, not by rewriting history.
+             INSTEAD OF means the change is never applied at all.
+   Errors  : 50007 stock history cannot be edited or deleted
+   --------------------------------------------------------------------- */
+CREATE TRIGGER dbo.trg_StockTransactions_BlockChanges
+ON dbo.StockTransactions
+INSTEAD OF UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    THROW 50007, 'Stock history cannot be edited or deleted. Record a new ADJUSTMENT instead.', 1;
+END
+GO
 /* =====================================================================
    5. SEED DATA
    Sample store: 2 admins, 8 categories, 6 suppliers, 5 locations,

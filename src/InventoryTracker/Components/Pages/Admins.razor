@@ -1,0 +1,196 @@
+@page "/admins"
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@inject AdminRepository AdminRepo
+@inject ToastService Toasts
+
+<PageHeader Title="Admins" Description="People who can sign in and record stock changes.">
+    <Actions>
+        <button type="button" class="btn btn-primary" @onclick="OpenSheet">
+            <Icon Name="plus" Class="size-4" Stroke="2" />Add admin
+        </button>
+    </Actions>
+</PageHeader>
+
+@if (loadError is not null)
+{
+    <div class="card">
+        <EmptyState Title="Admins could not be loaded" Description="@loadError" IconName="alert-triangle">
+            <button type="button" class="btn btn-secondary" @onclick="ReloadAsync">Try again</button>
+        </EmptyState>
+    </div>
+}
+else if (Items is null)
+{
+    <div class="card space-y-4 p-5" aria-busy="true">
+        <Skeleton Class="h-5 w-48" /><Skeleton Class="h-5 w-64" /><Skeleton Class="h-5 w-56" />
+    </div>
+}
+else if (Items.Count == 0)
+{
+    <div class="card">
+        <EmptyState Title="No admins yet" Description="Add the first admin so someone can sign in." IconName="users">
+            <button type="button" class="btn btn-primary" @onclick="OpenSheet">Add admin</button>
+        </EmptyState>
+    </div>
+}
+else
+{
+    <div class="card overflow-hidden">
+        <table class="ledger hidden md:table">
+            <caption class="sr-only">Admins</caption>
+            <thead>
+                <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Added</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var a in Items)
+                {
+                    <tr @key="a.AdminId">
+                        <td class="font-medium">@a.FullName @if (a.AdminId == currentAdminId) { <Badge Tone="ok">You</Badge> }</td>
+                        <td class="text-ink-soft">@a.Email</td>
+                        <td class="whitespace-nowrap text-ink-soft">@Fmt.Date(a.CreatedAt)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <ul class="divide-y divide-line md:hidden">
+            @foreach (var a in Items)
+            {
+                <li class="px-4 py-3.5" @key="a.AdminId">
+                    <p class="flex items-center gap-2 font-medium">@a.FullName @if (a.AdminId == currentAdminId) { <Badge Tone="ok">You</Badge> }</p>
+                    <p class="mt-0.5 text-sm break-all text-ink-soft">@a.Email</p>
+                    <p class="mt-0.5 text-xs text-ink-soft">Added @Fmt.Date(a.CreatedAt)</p>
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+<Sheet @ref="sheet" @bind-Open="sheetOpen" Title="Add admin" Description="They can sign in right away with this password.">
+    <EditForm Model="form" OnValidSubmit="SaveAsync" class="flex min-h-0 flex-1 flex-col">
+        <DataAnnotationsValidator />
+        <div class="sheet-body space-y-5">
+            @if (formError is not null)
+            {
+                <div class="form-error" role="alert">@formError</div>
+            }
+            <div>
+                <label for="admin-name" class="label">Full name</label>
+                <InputText id="admin-name" class="input" @bind-Value="form.FullName" autocomplete="off" />
+                <ValidationMessage For="() => form.FullName" />
+            </div>
+            <div>
+                <label for="admin-email" class="label">Email</label>
+                <InputText id="admin-email" type="email" class="input" @bind-Value="form.Email" autocomplete="off" inputmode="email" />
+                <ValidationMessage For="() => form.Email" />
+            </div>
+            <div>
+                <label for="admin-password" class="label">Password</label>
+                <InputText id="admin-password" type="password" class="input" @bind-Value="form.Password" autocomplete="new-password" />
+                <p class="hint">At least 8 characters.</p>
+                <ValidationMessage For="() => form.Password" />
+            </div>
+            <div>
+                <label for="admin-confirm" class="label">Confirm password</label>
+                <InputText id="admin-confirm" type="password" class="input" @bind-Value="form.ConfirmPassword" autocomplete="new-password" />
+                <ValidationMessage For="() => form.ConfirmPassword" />
+            </div>
+        </div>
+        <div class="sheet-footer">
+            <button type="button" class="btn btn-secondary" @onclick="CancelAsync">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">@(saving ? "Adding…" : "Add admin")</button>
+        </div>
+    </EditForm>
+</Sheet>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    // Carried from the server-rendered page to the live page so the list is not loaded twice.
+    [PersistentState] public List<AdminListItem>? Items { get; set; }
+
+    private Sheet? sheet;
+    private bool sheetOpen;
+    private bool saving;
+    private string? loadError;
+    private string? formError;
+    private int currentAdminId;
+    private AdminForm form = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is not null)
+        {
+            var id = (await AuthState).User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            currentAdminId = int.TryParse(id, out var parsed) ? parsed : 0;
+        }
+        try
+        {
+            Items ??= [.. await AdminRepo.ListAsync()];
+        }
+        catch (AppException ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        loadError = null;
+        try
+        {
+            Items = [.. await AdminRepo.ListAsync()];
+        }
+        catch (AppException ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    private void OpenSheet()
+    {
+        form = new();
+        formError = null;
+        saving = false;
+        sheetOpen = true;
+    }
+
+    private Task CancelAsync() => sheet is null ? Task.CompletedTask : sheet.CloseAsync();
+
+    private async Task SaveAsync()
+    {
+        if (saving) return;
+        saving = true;
+        formError = null;
+        try
+        {
+            await AdminRepo.RegisterAsync(form.FullName.Trim(), form.Email.Trim(), form.Password);
+            Items = [.. await AdminRepo.ListAsync()];
+            Toasts.Success($"{form.FullName.Trim()} was added.");
+            saving = false;
+            await CancelAsync();
+        }
+        catch (AppException ex)
+        {
+            formError = ex.Message;
+            saving = false;
+        }
+    }
+
+    public sealed class AdminForm
+    {
+        [Required(ErrorMessage = "Enter the admin's full name."), StringLength(100, ErrorMessage = "Use 100 characters or fewer.")]
+        public string FullName { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter an email address."), EmailAddress(ErrorMessage = "Enter a valid email address."), StringLength(255)]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter a password."), MinLength(8, ErrorMessage = "Use at least 8 characters."), StringLength(100, ErrorMessage = "Use 100 characters or fewer.")]
+        public string Password { get; set; } = "";
+
+        [Compare(nameof(Password), ErrorMessage = "The passwords do not match.")]
+        public string ConfirmPassword { get; set; } = "";
+    }
+}

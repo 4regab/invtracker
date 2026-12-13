@@ -1,0 +1,72 @@
+@implements IDisposable
+
+<div class="relative">
+    <Icon Name="search" Class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
+    <input type="search" class="input pr-10 pl-9" value="@text" placeholder="@Placeholder" aria-label="@Label"
+           autocomplete="off" spellcheck="false" @oninput="OnInput" />
+    @if (text.Length > 0)
+    {
+        <button type="button" class="btn btn-ghost btn-icon btn-sm absolute top-1/2 right-0.5 -translate-y-1/2" aria-label="Clear search" @onclick="Clear">
+            <Icon Name="x" Class="size-4" />
+        </button>
+    }
+</div>
+
+@code {
+    /// <summary>The applied search text. Use with @bind-Value. Updates after the user stops typing.</summary>
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Search";
+    [Parameter] public string Label { get; set; } = "Search";
+    [Parameter] public int DebounceMs { get; set; } = 300;
+
+    private string text = "";
+    private string? lastParam;
+    private string? lastEmitted;
+    private CancellationTokenSource? cts;
+
+    protected override void OnParametersSet()
+    {
+        if (Value == lastParam) return;
+        lastParam = Value;
+        // Only overwrite what the user sees when the parent changed the value (for example "clear filters").
+        if (Value != lastEmitted) text = Value ?? "";
+    }
+
+    private async Task OnInput(ChangeEventArgs e)
+    {
+        text = e.Value?.ToString() ?? "";
+        cts?.Cancel();
+        cts?.Dispose();
+        cts = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(DebounceMs, cts.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+        await Emit();
+    }
+
+    private async Task Clear()
+    {
+        cts?.Cancel();
+        text = "";
+        await Emit();
+    }
+
+    private async Task Emit()
+    {
+        var value = text.Length == 0 ? null : text;
+        lastEmitted = value;
+        await ValueChanged.InvokeAsync(value);
+    }
+
+    public void Dispose()
+    {
+        cts?.Cancel();
+        cts?.Dispose();
+    }
+}

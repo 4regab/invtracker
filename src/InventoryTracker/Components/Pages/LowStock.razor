@@ -1,0 +1,246 @@
+﻿@page "/alerts"
+@attribute [Authorize]
+@implements IDisposable
+@inject StockRepository Stock
+@inject StockMovementLauncher Launcher
+@inject ToastService Toasts
+
+<PageHeader Title="Low stock" Description="@Summary" />
+
+@if (loadError is not null)
+{
+    <div class="card">
+        <EmptyState Title="Low stock could not be loaded" Description="@loadError" IconName="alert-triangle">
+            <button type="button" class="btn btn-secondary" @onclick="ReloadAsync">Try again</button>
+        </EmptyState>
+    </div>
+}
+else if (Items is null)
+{
+    <div class="card space-y-4 p-5" aria-busy="true" aria-label="Loading low stock">
+        @for (var i = 0; i < 4; i++)
+        {
+            <div class="flex items-center gap-4"><Skeleton Class="h-5 flex-1" /><Skeleton Class="h-5 w-28" /><Skeleton Class="h-8 w-20" /></div>
+        }
+    </div>
+}
+else if (Items.Count == 0)
+{
+    <div class="card">
+        <EmptyState Title="Everything is above its reorder level" Description="Nothing needs restocking right now. Products show up here when their stock falls to the reorder level." IconName="circle-check">
+            <a href="/products" class="btn btn-secondary">View products</a>
+        </EmptyState>
+    </div>
+}
+else
+{
+    <div class="space-y-8">
+        @foreach (var group in Groups)
+        {
+            <section aria-labelledby="@group.Id" @key="group.Id">
+                <div class="mb-3 flex items-center gap-2">
+                    <h2 id="@group.Id" class="font-display text-lg font-semibold tracking-tight">@group.Title</h2>
+                    <Badge Tone="@group.Tone"><span class="tabular-nums">@Fmt.Number(group.Rows.Count)</span></Badge>
+                </div>
+                <div class="card overflow-hidden">
+                    <table class="ledger hidden md:table [&_td]:px-3 [&_th]:px-3 xl:[&_td]:px-4 xl:[&_th]:px-4">
+                        <caption class="sr-only">@group.Title</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Product</th>
+                                <th scope="col">Stock</th>
+                                <th scope="col">Supplier</th>
+                                <th scope="col"><span class="sr-only">Action</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var a in group.Rows)
+                            {
+                                <tr @key="a.ProductId" class="align-top">
+                                    <td class="w-full max-w-0">
+                                        <span class="block truncate font-medium" title="@a.ProductName">@a.ProductName</span>
+                                        <span class="block truncate text-xs text-ink-soft"><span class="sku">@a.SKU</span> &middot; @a.CategoryName</span>
+                                    </td>
+                                    <td class="w-44 min-w-36">
+                                        <span class="block text-sm tabular-nums"><span class="font-semibold @CountTone(a)">@Fmt.Number(a.CurrentStock)</span> <span class="text-ink-soft">of @Fmt.Number(a.ReorderLevel)</span></span>
+                                        <progress class="@MeterClass(a) mt-1.5" value="@a.CurrentStock" max="@Math.Max(1, a.ReorderLevel)" aria-label="@MeterLabel(a)"></progress>
+                                        <span class="mt-1 block text-xs text-ink-soft">Short by @Fmt.Number(a.ShortBy)</span>
+                                    </td>
+                                    <td class="max-w-56 min-w-40 xl:max-w-80">
+                                        @SupplierBlock(a)
+                                    </td>
+                                    <td class="text-right whitespace-nowrap">
+                                        <button type="button" class="btn btn-secondary btn-sm" @onclick="@(() => Launcher.Open(a.ProductId, "IN"))">
+                                            <Icon Name="arrow-down-to-line" Class="size-4" Stroke="2" />Stock in<span class="sr-only"> for @a.ProductName</span>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+
+                    <ul class="divide-y divide-line md:hidden">
+                        @foreach (var a in group.Rows)
+                        {
+                            <li class="px-4 py-4" @key="a.ProductId">
+                                <div class="flex items-start justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <p class="font-medium">@a.ProductName</p>
+                                        <p class="text-xs text-ink-soft"><span class="sku">@a.SKU</span> &middot; @a.CategoryName</p>
+                                    </div>
+                                    <StockStatusBadge Status="@a.StockStatus" />
+                                </div>
+                                <div class="mt-3">
+                                    <div class="flex items-baseline justify-between gap-3 text-sm tabular-nums">
+                                        <span><span class="font-semibold @CountTone(a)">@Fmt.Number(a.CurrentStock)</span> <span class="text-ink-soft">of @Fmt.Number(a.ReorderLevel)</span></span>
+                                        <span class="text-xs text-ink-soft">Short by @Fmt.Number(a.ShortBy)</span>
+                                    </div>
+                                    <progress class="@MeterClass(a) mt-1.5" value="@a.CurrentStock" max="@Math.Max(1, a.ReorderLevel)" aria-label="@MeterLabel(a)"></progress>
+                                </div>
+                                <div class="mt-3 border-t border-line pt-3">
+                                    @SupplierBlock(a)
+                                </div>
+                                <button type="button" class="btn btn-secondary mt-3 w-full" @onclick="@(() => Launcher.Open(a.ProductId, "IN"))">
+                                    <Icon Name="arrow-down-to-line" Class="size-4" Stroke="2" />Stock in<span class="sr-only"> for @a.ProductName</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    private sealed record Group(string Id, string Title, string Tone, List<LowStockAlert> Rows);
+
+    // Carried from the server-rendered page to the live page so the list is not loaded twice.
+    [PersistentState] public List<LowStockAlert>? Items { get; set; }
+
+    private string? loadError;
+
+    private IEnumerable<Group> Groups
+    {
+        get
+        {
+            var empty = Items!.Where(a => a.StockStatus == "OUT").ToList();
+            var low = Items!.Where(a => a.StockStatus != "OUT").ToList();
+            if (empty.Count > 0) yield return new Group("alerts-out", "Out of stock", "out", empty);
+            if (low.Count > 0) yield return new Group("alerts-low", "Running low", "low", low);
+        }
+    }
+
+    private string Summary
+    {
+        get
+        {
+            if (Items is null) return "Products at or below their reorder level.";
+            if (Items.Count == 0) return "Nothing needs reordering.";
+            var empty = Items.Count(a => a.StockStatus == "OUT");
+            var text = $"{Fmt.Number(Items.Count)} {(Items.Count == 1 ? "item needs" : "items need")} reordering";
+            return empty > 0 ? $"{text}, {Fmt.Number(empty)} out of stock." : text + ".";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Launcher.Recorded += OnRecorded;
+        try
+        {
+            Items ??= [.. await Stock.GetLowStockAsync()];
+        }
+        catch (AppException ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        loadError = null;
+        try
+        {
+            Items = [.. await Stock.GetLowStockAsync()];
+        }
+        catch (AppException ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    private async void OnRecorded()
+    {
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                try
+                {
+                    Items = [.. await Stock.GetLowStockAsync()];
+                    loadError = null;
+                }
+                catch (AppException ex)
+                {
+                    Toasts.Error(ex.Message);
+                }
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    // ---- Supplier contact: name, contact person, then call and email links ----
+
+    private readonly RenderFragment<LowStockAlert> SupplierBlock = a =>
+        @<text>
+            @if (string.IsNullOrWhiteSpace(a.SupplierName))
+            {
+                <p class="text-sm text-ink-soft">No supplier set</p>
+            }
+            else
+            {
+                <p class="truncate text-sm font-medium" title="@a.SupplierName">@a.SupplierName</p>
+                @if (!string.IsNullOrWhiteSpace(a.SupplierContact))
+                {
+                    <p class="truncate text-xs text-ink-soft">@a.SupplierContact</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(a.SupplierPhone) || !string.IsNullOrWhiteSpace(a.SupplierEmail))
+                {
+                    <div class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5">
+                        @if (!string.IsNullOrWhiteSpace(a.SupplierPhone))
+                        {
+                            <a href="@Tel(a.SupplierPhone)" class="@ContactLink">
+                                <Icon Name="phone" Class="size-4" />@a.SupplierPhone
+                            </a>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(a.SupplierEmail))
+                        {
+                            <a href="@("mailto:" + a.SupplierEmail.Trim())" class="@ContactLink" title="@a.SupplierEmail">
+                                <Icon Name="mail" Class="size-4" />Email<span class="sr-only"> @a.SupplierEmail</span>
+                            </a>
+                        }
+                    </div>
+                }
+            }
+        </text>;
+    private const string ContactLink =
+        "inline-flex min-h-10 items-center gap-1.5 rounded-control text-sm text-brand-700 underline-offset-2 hover:underline md:min-h-7";
+
+    /// <summary>Keeps digits and a leading plus so spaces and dashes in the stored number do not break the tel: link.</summary>
+    private static string Tel(string phone) => "tel:" + new string([.. phone.Where(c => char.IsAsciiDigit(c) || c == '+')]);
+
+    private static string CountTone(LowStockAlert a) => a.StockStatus == "OUT" ? "text-out-ink" : "text-low-ink";
+
+    private static string MeterLabel(LowStockAlert a) => $"{a.ProductName}: {a.CurrentStock} in stock, reorder level {a.ReorderLevel}";
+
+    // The shared .bar style is brand green. Amber and brick come from the status colours.
+    private static string MeterClass(LowStockAlert a) => a.StockStatus == "OUT"
+        ? "bar [&::-webkit-progress-value]:bg-out-dot [&::-moz-progress-bar]:bg-out-dot"
+        : "bar [&::-webkit-progress-value]:bg-low-dot [&::-moz-progress-bar]:bg-low-dot";
+
+    public void Dispose() => Launcher.Recorded -= OnRecorded;
+}

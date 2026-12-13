@@ -130,7 +130,7 @@ StockTransactions is the only table that carries three foreign keys. It links Pr
 
 ## 5. Stored procedures (the app writes only through these)
 
-There are 17 stored procedures in the database. The 15 that write data each run in one transaction with `TRY/CATCH` and raise user-facing errors with codes 50001 to 50006. The 2 read-only ones (`sp_GetAdminForLogin`, `sp_GetDashboardSummary`) only run a `SELECT` (see [DDR.md](DDR.md#stored-procedures)).
+There are 17 stored procedures in the database. The 15 that write data each run in one transaction with `TRY/CATCH` and raise user-facing errors with codes 50001 to 50006 (50007 comes from the trigger below). The 2 read-only ones (`sp_GetAdminForLogin`, `sp_GetDashboardSummary`) only run a `SELECT` (see [DDR.md](DDR.md#stored-procedures)).
 
 | Procedure | Purpose |
 |---|---|
@@ -151,3 +151,19 @@ There are 17 stored procedures in the database. The 15 that write data each run 
 | `sp_UpdateLocation` | Rename a location or change its section. |
 | `sp_UpdateProduct` | Edit product details. Never changes stock (use sp_RecordStockMovement for that). |
 | `sp_UpdateSupplier` | Edit a supplier. |
+
+## 6. Triggers
+
+| Trigger | Purpose |
+|---|---|
+| `trg_StockTransactions_BlockChanges` | `INSTEAD OF UPDATE, DELETE` on StockTransactions. Blocks edits and deletes of ledger rows and raises error 50007. Corrections are new ADJUSTMENT rows. |
+
+## 7. Security and backup scripts
+
+| Object | Purpose |
+|---|---|
+| `invtracker_app` (login and user) | The app's SQL login. No table permissions. |
+| `app_executor` (role) | `SELECT` on the 7 views, `EXECUTE` on the 17 procedures, `DENY` on the 6 tables. Created by `database/security.sql`. |
+| `database/backup.sql` | Full backup with checksum, then `RESTORE VERIFYONLY`. |
+
+See [DDR.md](DDR.md#security-and-backup) for details.

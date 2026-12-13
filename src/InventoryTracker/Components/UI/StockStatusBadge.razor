@@ -1,0 +1,9 @@
+<span class="badge badge-@Tone"><span class="badge-dot" aria-hidden="true"></span>@Label</span>
+
+@code {
+    /// <summary>"OK", "LOW" or "OUT" (StockStatus from the views).</summary>
+    [Parameter, EditorRequired] public string Status { get; set; } = "OK";
+
+    private string Tone => Status switch { "OUT" => "out", "LOW" => "low", _ => "ok" };
+    private string Label => Status switch { "OUT" => "Out of stock", "LOW" => "Low stock", _ => "In stock" };
+}

@@ -300,6 +300,30 @@ INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM dbo.Products) = @sProds
                             AND (SELECT COUNT(*) FROM dbo.Admins) = @sAdmins
                             AND (SELECT SUM(CAST(CurrentStock AS BIGINT)) FROM dbo.Products) = @sStock THEN 1 ELSE 0 END);
 
+-- ---- A-trigger: the stock ledger is append-only ------------------------
+SET @n = N'Trigger: UPDATE on StockTransactions fails with 50007';
+SET @en = NULL; SET @em = NULL;
+BEGIN TRY
+    UPDATE dbo.StockTransactions SET Notes = N'tampered' WHERE Id = (SELECT MIN(Id) FROM dbo.StockTransactions);
+END TRY
+BEGIN CATCH
+    SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
+END CATCH
+INSERT @R VALUES (@n, CASE WHEN @en = 50007 AND @em LIKE N'Stock history cannot be edited or deleted%' THEN 1 ELSE 0 END);
+
+SET @n = N'Trigger: DELETE on StockTransactions fails with 50007';
+SET @en = NULL; SET @em = NULL;
+BEGIN TRY
+    DELETE FROM dbo.StockTransactions WHERE Id = (SELECT MIN(Id) FROM dbo.StockTransactions);
+END TRY
+BEGIN CATCH
+    SELECT @en = ERROR_NUMBER(), @em = ERROR_MESSAGE();
+END CATCH
+INSERT @R VALUES (@n, CASE WHEN @en = 50007 THEN 1 ELSE 0 END);
+
+SET @n = N'Trigger: the blocked UPDATE and DELETE changed nothing';
+SELECT @cnt = COUNT(*) FROM dbo.StockTransactions;
+INSERT @R VALUES (@n, CASE WHEN @cnt = @sTx AND NOT EXISTS (SELECT 1 FROM dbo.StockTransactions WHERE Notes = N'tampered') THEN 1 ELSE 0 END);
 /* =====================================================================
    PART B - tests that write data (inside one transaction, rolled back)
    ===================================================================== */
@@ -572,6 +596,8 @@ SET @n = N'vw_LowStockAlerts lists the empty product with ShortBy = ReorderLevel
 INSERT @R VALUES (@n, CASE WHEN EXISTS (SELECT 1 FROM dbo.vw_LowStockAlerts
                                         WHERE ProductId = @newPid AND StockStatus = 'OUT' AND ShortBy = 5 AND SupplierContact IS NOT NULL) THEN 1 ELSE 0 END);
 
+SET @n = N'Trigger: INSERT through sp_RecordStockMovement still works (opening stock + 5 movements = 6 new rows)';
+INSERT @R VALUES (@n, CASE WHEN (SELECT COUNT(*) FROM dbo.StockTransactions) = @sTx + 6 THEN 1 ELSE 0 END);
 -- ---- B7 update / archive / restore -------------------------------------
 EXEC dbo.sp_UpdateProduct @ProductId = @newPid, @SKU = N'T-PROC-001', @Name = N'Proc test renamed', @Description = N'Edited',
                           @UnitPrice = 120.00, @ReorderLevel = 3, @CategoryId = 2, @SupplierId = NULL;

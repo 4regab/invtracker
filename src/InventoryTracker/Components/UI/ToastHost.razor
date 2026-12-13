@@ -1,0 +1,51 @@
+@implements IDisposable
+@inject ToastService Toasts
+
+@* The live region stays in the DOM so screen readers announce toasts added later. *@
+<div class="pointer-events-none fixed inset-x-4 bottom-4 z-[70] flex flex-col items-stretch gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-96"
+     aria-live="polite" aria-atomic="false" role="status">
+    @foreach (var toast in Toasts.Items)
+    {
+        <div class="toast" @key="toast.Id" role="@(toast.Kind == ToastKind.Error ? "alert" : null)">
+            <span class="@IconColor(toast.Kind) mt-0.5">
+                <Icon Name="@IconName(toast.Kind)" Class="size-5" />
+            </span>
+            <p class="min-w-0 flex-1 break-words">@toast.Message</p>
+            <button type="button" class="btn btn-ghost btn-icon btn-sm -m-1.5" aria-label="Dismiss notification" @onclick="() => Toasts.Dismiss(toast.Id)">
+                <Icon Name="x" Class="size-4" />
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Toasts.Changed += OnChanged;
+
+    private async void OnChanged()
+    {
+        try
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    private static string IconName(ToastKind kind) => kind switch
+    {
+        ToastKind.Success => "circle-check",
+        ToastKind.Error => "circle-x",
+        _ => "info",
+    };
+
+    private static string IconColor(ToastKind kind) => kind switch
+    {
+        ToastKind.Success => "text-brand-600",
+        ToastKind.Error => "text-out-ink",
+        _ => "text-adj-ink",
+    };
+
+    public void Dispose() => Toasts.Changed -= OnChanged;
+}

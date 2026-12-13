@@ -1,0 +1,167 @@
+namespace InventoryTracker.Data;
+
+// Rows read from vw_* views and results of sp_* procedures. Property names match the SQL column names.
+// ChangeType is "IN" | "OUT" | "ADJUSTMENT". StockStatus is "OK" | "LOW" | "OUT".
+
+/// <summary>Login row from sp_GetAdminForLogin. Also the TUser type for PasswordHasher.</summary>
+public sealed class AdminAccount
+{
+    public int Id { get; set; }
+    public string FullName { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+}
+
+public sealed class AdminListItem
+{
+    public int AdminId { get; init; }
+    public string FullName { get; init; } = "";
+    public string Email { get; init; } = "";
+    public DateTime CreatedAt { get; init; }
+}
+
+public sealed class InventoryItem
+{
+    public int ProductId { get; init; }
+    public string SKU { get; init; } = "";
+    public string ProductName { get; init; } = "";
+    public string? Description { get; init; }
+    public int CategoryId { get; init; }
+    public string CategoryName { get; init; } = "";
+    public int? SupplierId { get; init; }
+    public string? SupplierName { get; init; }
+    public decimal UnitPrice { get; init; }
+    public int CurrentStock { get; init; }
+    public int ReorderLevel { get; init; }
+    public decimal StockValue { get; init; }
+    public string StockStatus { get; init; } = "OK";
+    public bool IsActive { get; init; }
+    public DateTime CreatedAt { get; init; }
+}
+
+public sealed class LowStockAlert
+{
+    public int ProductId { get; init; }
+    public string SKU { get; init; } = "";
+    public string ProductName { get; init; } = "";
+    public string CategoryName { get; init; } = "";
+    public int? SupplierId { get; init; }
+    public string? SupplierName { get; init; }
+    public string? SupplierContact { get; init; }
+    public string? SupplierEmail { get; init; }
+    public string? SupplierPhone { get; init; }
+    public int CurrentStock { get; init; }
+    public int ReorderLevel { get; init; }
+    public int ShortBy { get; init; }
+    public string StockStatus { get; init; } = "LOW";
+}
+
+public sealed class TransactionRow
+{
+    public int TransactionId { get; init; }
+    public DateTime CreatedAt { get; init; }
+    public int ProductId { get; init; }
+    public string SKU { get; init; } = "";
+    public string ProductName { get; init; } = "";
+    public int LocationId { get; init; }
+    public string LocationName { get; init; } = "";
+    public int AdminId { get; init; }
+    public string AdminName { get; init; } = "";
+    public string ChangeType { get; init; } = "";
+    public int QuantityChanged { get; init; }
+    /// <summary>+Qty for IN, -Qty for OUT, After minus Before for ADJUSTMENT.</summary>
+    public int SignedQuantity { get; init; }
+    public int StockBefore { get; init; }
+    public int StockAfter { get; init; }
+    public string? Notes { get; init; }
+}
+
+public sealed class CategoryItem
+{
+    public int CategoryId { get; init; }
+    public string Name { get; init; } = "";
+    public string? Description { get; init; }
+    /// <summary>Active products only.</summary>
+    public int ProductCount { get; init; }
+    public DateTime CreatedAt { get; init; }
+}
+
+public sealed class SupplierItem
+{
+    public int SupplierId { get; init; }
+    public string Name { get; init; } = "";
+    public string? ContactPerson { get; init; }
+    public string? Email { get; init; }
+    public string? Phone { get; init; }
+    /// <summary>Active products only.</summary>
+    public int ProductCount { get; init; }
+    public DateTime CreatedAt { get; init; }
+}
+
+public sealed class LocationItem
+{
+    public int LocationId { get; init; }
+    public string Name { get; init; } = "";
+    public string? Section { get; init; }
+    public int TransactionCount { get; init; }
+    public DateTime CreatedAt { get; init; }
+}
+
+/// <summary>Result of sp_RecordStockMovement.</summary>
+public sealed class MovementResult
+{
+    public int TransactionId { get; init; }
+    public int StockBefore { get; init; }
+    public int StockAfter { get; init; }
+}
+
+/// <summary>Result of sp_GetDashboardSummary.</summary>
+public sealed class DashboardSummary
+{
+    public int TotalActiveProducts { get; init; }
+    public int TotalStockUnits { get; init; }
+    public decimal TotalInventoryValue { get; init; }
+    /// <summary>LOW plus OUT.</summary>
+    public int LowStockCount { get; init; }
+    public int OutOfStockCount { get; init; }
+    public int MovementsLast7Days { get; init; }
+}
+
+/// <summary>Stock value of active products in one category (dashboard bars).</summary>
+public sealed class CategoryValue
+{
+    public string CategoryName { get; init; } = "";
+    public decimal StockValue { get; init; }
+    public int ProductCount { get; init; }
+}
+
+public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total);
+
+// ---- Inputs ----
+
+/// <summary>Fields shared by sp_AddProduct and sp_UpdateProduct. Stock is never changed by an update.</summary>
+public sealed record ProductInput(
+    string Sku,
+    string Name,
+    string? Description,
+    decimal UnitPrice,
+    int ReorderLevel,
+    int CategoryId,
+    int? SupplierId);
+
+/// <summary>Product list filters. Null means "no filter". Status is "OK", "LOW" or "OUT".</summary>
+public sealed record ProductFilter(
+    string? Search = null,
+    int? CategoryId = null,
+    int? SupplierId = null,
+    string? Status = null,
+    bool? IsActive = true);
+
+/// <summary>Transaction history filters. From and To are inclusive calendar dates.</summary>
+public sealed record TransactionFilter(
+    string? Search = null,
+    string? ChangeType = null,
+    int? ProductId = null,
+    int? LocationId = null,
+    DateOnly? From = null,
+    DateOnly? To = null);

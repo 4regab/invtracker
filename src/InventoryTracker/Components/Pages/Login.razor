@@ -1,0 +1,144 @@
+@page "/login"
+@layout BareLayout
+@attribute [ExcludeFromInteractiveRouting]
+@attribute [AllowAnonymous]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@inject AdminRepository Admins
+@inject NavigationManager Nav
+
+<PageTitle>Sign in · Inventory Tracker</PageTitle>
+
+<div class="min-h-dvh lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+    <section class="ledger-rules relative hidden overflow-hidden bg-brand-900 p-12 text-brand-50 lg:flex lg:flex-col lg:justify-between xl:p-16" aria-hidden="true">
+        <div class="flex items-center gap-3">
+            <span class="grid size-9 place-items-center rounded-control bg-brand-50 text-brand-800">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="size-5"><path d="M5 6h14M5 12h14M5 18h8" /></svg>
+            </span>
+            <span class="font-display text-lg font-semibold tracking-tight">Inventory Tracker</span>
+        </div>
+
+        <div class="max-w-lg">
+            <h2 class="text-4xl leading-[1.1] font-semibold tracking-tight xl:text-5xl">Know what is on the shelf, and what is about to run out.</h2>
+            <p class="mt-5 max-w-md text-base text-brand-200">Every delivery, sale and count goes into one ledger. Low stock shows up with the supplier to call.</p>
+        </div>
+
+        <div class="max-w-md rounded-card bg-brand-800/70 p-5 font-mono text-[0.8125rem] text-brand-100 shadow-ring">
+            <p class="mb-3 text-xs tracking-wider text-brand-300 uppercase">Today's ledger</p>
+            <ul class="space-y-2">
+                <li class="flex justify-between gap-4"><span>HW-HAM-016  Claw hammer</span><span class="text-brand-300">+24</span></li>
+                <li class="flex justify-between gap-4"><span>PT-WHT-004  Paint, white 4 L</span><span class="text-low-dot">-3</span></li>
+                <li class="flex justify-between gap-4"><span>EL-BLB-009  LED bulb 9 W</span><span class="text-low-dot">-12</span></li>
+                <li class="flex justify-between gap-4"><span>PL-PVC-020  PVC pipe 20 mm</span><span class="text-brand-300">+40</span></li>
+            </ul>
+        </div>
+    </section>
+
+    <main class="flex min-h-dvh items-center justify-center px-4 py-10 sm:px-8 lg:min-h-0">
+        <div class="w-full max-w-sm">
+            <div class="mb-8 flex items-center gap-3 lg:hidden">
+                <BrandMark Class="size-9" />
+                <span class="font-display text-lg font-semibold tracking-tight">Inventory Tracker</span>
+            </div>
+
+            <h1 class="text-3xl font-semibold tracking-tight">Sign in</h1>
+            <p class="mt-1.5 text-sm text-ink-soft">Use your admin account to manage stock.</p>
+
+            <EditForm Model="Input" FormName="login" OnValidSubmit="SignInAsync" class="mt-8 space-y-5">
+                <DataAnnotationsValidator />
+
+                @if (error is not null)
+                {
+                    <div class="form-error" role="alert">@error</div>
+                }
+
+                <div>
+                    <label for="email" class="label">Email</label>
+                    <InputText id="email" type="email" class="input" @bind-Value="Input!.Email" autocomplete="username" inputmode="email" required />
+                    <ValidationMessage For="() => Input!.Email" />
+                </div>
+                <div>
+                    <label for="password" class="label">Password</label>
+                    <InputText id="password" type="password" class="input" @bind-Value="Input!.Password" autocomplete="current-password" required />
+                    <ValidationMessage For="() => Input!.Password" />
+                </div>
+
+                <button type="submit" class="btn btn-primary w-full">Sign in</button>
+            </EditForm>
+
+            <div class="mt-8 rounded-control bg-sunken px-4 py-3 text-sm">
+                <p class="eyebrow">Demo account</p>
+                <p class="mt-1 font-mono text-[0.8125rem] break-all">admin@invtracker.local / Admin@123</p>
+            </div>
+        </div>
+    </main>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")] private string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromForm] private LoginInput? Input { get; set; }
+
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+        if (HttpContext?.User.Identity?.IsAuthenticated == true)
+        {
+            Nav.NavigateTo(SafeReturnUrl);
+        }
+    }
+
+    // Only same-site paths are allowed, so the login page cannot bounce a user to another site.
+    private string SafeReturnUrl =>
+        ReturnUrl is { Length: > 0 } url && url[0] == '/' && (url.Length == 1 || (url[1] != '/' && url[1] != '\\')) ? url : "/";
+
+    private async Task SignInAsync()
+    {
+        var input = Input!;
+        AdminAccount? admin;
+        try
+        {
+            admin = await Admins.ValidateCredentialsAsync(input.Email!, input.Password!);
+        }
+        catch (AppException ex)
+        {
+            error = ex.Message;
+            input.Password = null;
+            return;
+        }
+
+        if (admin is null)
+        {
+            // Same message for unknown email and wrong password.
+            error = "Email or password is incorrect.";
+            input.Password = null;
+            return;
+        }
+
+        var identity = new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, admin.Id.ToString()),
+                new Claim(ClaimTypes.Name, admin.FullName),
+                new Claim(ClaimTypes.Email, admin.Email),
+            ],
+            CookieAuthenticationDefaults.AuthenticationScheme);
+
+        await HttpContext!.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+        Nav.NavigateTo(SafeReturnUrl, forceLoad: true);
+    }
+
+    public sealed class LoginInput
+    {
+        [Required(ErrorMessage = "Enter your email address.")]
+        public string? Email { get; set; }
+
+        [Required(ErrorMessage = "Enter your password.")]
+        public string? Password { get; set; }
+    }
+}

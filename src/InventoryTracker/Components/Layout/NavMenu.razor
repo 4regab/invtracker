@@ -1,0 +1,34 @@
+<ul class="flex flex-col gap-1">
+    @foreach (var item in Items)
+    {
+        <li @key="item.Href">
+            <NavLink class="nav-link" href="@item.Href" Match="@(item.Href == "/" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+                <Icon Name="@item.Icon" />
+                <span class="flex-1">@item.Label</span>
+                @if (item.Href == "/alerts" && LowCount > 0)
+                {
+                    <span class="badge badge-low tabular-nums" aria-label="@LowCount low stock items">@LowCount</span>
+                }
+            </NavLink>
+        </li>
+    }
+</ul>
+
+@code {
+    private sealed record NavItem(string Href, string Label, string Icon);
+
+    /// <summary>Number of products at or below their reorder level. Hidden when zero.</summary>
+    [Parameter] public int LowCount { get; set; }
+
+    private static readonly NavItem[] Items =
+    [
+        new("/", "Dashboard", "layout-dashboard"),
+        new("/products", "Products", "package"),
+        new("/transactions", "Stock movements", "arrow-left-right"),
+        new("/alerts", "Low stock", "alert-triangle"),
+        new("/categories", "Categories", "tags"),
+        new("/suppliers", "Suppliers", "truck"),
+        new("/locations", "Locations", "map-pin"),
+        new("/admins", "Admins", "users"),
+    ];
+}

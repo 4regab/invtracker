@@ -1,0 +1,7 @@
+<span class="badge badge-@Tone">@ChildContent</span>
+
+@code {
+    /// <summary>neutral | ok | low | out | in | adj</summary>
+    [Parameter] public string Tone { get; set; } = "neutral";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

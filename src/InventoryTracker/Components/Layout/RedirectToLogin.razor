@@ -1,0 +1,7 @@
+@inject NavigationManager Nav
+
+@code {
+    // Reached when the session ends while the page is open. A full page load lets the server show the login page.
+    protected override void OnInitialized() =>
+        Nav.NavigateTo($"login?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}", forceLoad: true);
+}

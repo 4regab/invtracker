@@ -1,0 +1,657 @@
+@page "/products"
+@attribute [Authorize]
+@implements IDisposable
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@inject ProductRepository ProductRepo
+@inject CatalogRepository Catalog
+@inject StockMovementLauncher Launcher
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageHeader Title="Products" Description="Everything you stock, with live quantities and reorder levels.">
+    <Actions>
+        <button type="button" class="btn btn-primary" disabled="@(Lookups is null)" @onclick="OpenAdd">
+            <Icon Name="plus" Class="size-4" Stroke="2" />Add product
+        </button>
+    </Actions>
+</PageHeader>
+
+@if (loadError is not null)
+{
+    <div class="card">
+        <EmptyState Title="Products could not be loaded" Description="@loadError" IconName="alert-triangle">
+            <button type="button" class="btn btn-secondary" @onclick="ReloadAsync">Try again</button>
+        </EmptyState>
+    </div>
+}
+else if (Lookups is null)
+{
+    <div aria-busy="true">
+        <div class="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_12rem]">
+            <Skeleton Class="h-10 sm:col-span-2 lg:col-span-1" /><Skeleton Class="h-10" /><Skeleton Class="h-10" />
+        </div>
+        <Skeleton Class="mb-4 h-11 w-full sm:w-80" />
+        <div class="card space-y-4 p-5">
+            <Skeleton Class="h-5 w-56" /><Skeleton Class="h-5 w-72" /><Skeleton Class="h-5 w-64" /><Skeleton Class="h-5 w-48" /><Skeleton Class="h-5 w-60" />
+        </div>
+    </div>
+}
+else
+{
+    <div class="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1fr)_12rem_12rem]">
+        <div class="col-span-2 lg:col-span-1">
+            <SearchInput Value="@search" ValueChanged="OnSearchChanged" Placeholder="Search by SKU or name" Label="Search products by SKU or name" />
+        </div>
+        <select class="input px-2 sm:px-3" aria-label="Filter by category" @bind="categoryId" @bind:after="ReloadItemsAsync">
+            <option value="">All categories</option>
+            @foreach (var c in Lookups.Categories)
+            {
+                <option value="@c.CategoryId">@c.Name</option>
+            }
+        </select>
+        <select class="input px-2 sm:px-3" aria-label="Filter by supplier" @bind="supplierId" @bind:after="ReloadItemsAsync">
+            <option value="">All suppliers</option>
+            @foreach (var s in Lookups.Suppliers)
+            {
+                <option value="@s.SupplierId">@s.Name</option>
+            }
+        </select>
+    </div>
+
+    <div class="mb-3 flex flex-col gap-x-6 gap-y-1 sm:flex-row sm:items-center sm:justify-between">
+        <div class="grid w-full grid-cols-4 gap-0.5 rounded-control bg-sunken p-0.5 sm:inline-flex sm:w-auto" role="group" aria-label="Filter by stock status">
+            @foreach (var (value, label) in StatusOptions)
+            {
+                var active = (status ?? "") == value;
+                <button type="button" @key="value"
+                        class="min-h-10 rounded-md px-2 text-sm font-medium whitespace-nowrap transition-colors duration-150 sm:px-4 @(active ? "bg-surface text-ink shadow-ring" : "text-ink-soft hover:text-ink")"
+                        aria-pressed="@(active ? "true" : "false")" @onclick="() => SetStatusAsync(value.Length == 0 ? null : value)">@label</button>
+            }
+        </div>
+        <label class="inline-flex min-h-10 cursor-pointer items-center gap-2.5 text-sm">
+            <input type="checkbox" class="size-4 accent-brand-600" @bind="showArchived" @bind:after="ReloadItemsAsync" />
+            Show archived
+        </label>
+    </div>
+
+    <p class="mb-3 text-sm text-ink-soft tabular-nums" aria-live="polite">@CountText</p>
+
+    @if (items is null)
+    {
+        <div class="card space-y-4 p-5" aria-busy="true">
+            <Skeleton Class="h-5 w-56" /><Skeleton Class="h-5 w-72" /><Skeleton Class="h-5 w-64" /><Skeleton Class="h-5 w-48" /><Skeleton Class="h-5 w-60" />
+        </div>
+    }
+    else if (items.Count == 0)
+    {
+        <div class="card">
+            @if (HasFilters)
+            {
+                <EmptyState Title="No products match" Description="Try a different search, or remove a filter." IconName="search">
+                    <button type="button" class="btn btn-secondary" @onclick="ClearFiltersAsync">Clear filters</button>
+                </EmptyState>
+            }
+            else
+            {
+                <EmptyState Title="No products yet" Description="Add your first product, then record stock in to fill the shelves." IconName="package">
+                    <button type="button" class="btn btn-primary" @onclick="OpenAdd">Add product</button>
+                </EmptyState>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="card overflow-hidden transition-opacity duration-150 @(refreshing ? "opacity-60" : null)" aria-busy="@(refreshing ? "true" : "false")">
+            <table class="ledger hidden md:table">
+                <caption class="sr-only">Products</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Product</th>
+                        <th scope="col" class="hidden xl:table-cell">Supplier</th>
+                        <th scope="col" class="num">Price</th>
+                        <th scope="col" class="num">Stock</th>
+                        <th scope="col" class="num hidden xl:table-cell">Value</th>
+                        <th scope="col">Status</th>
+                        <th scope="col"><span class="sr-only">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in items)
+                    {
+                        <tr @key="p.ProductId" class="@(p.IsActive ? null : "bg-sunken/50 text-ink-soft")">
+                            <td class="min-w-48">
+                                <p class="font-medium break-words">@p.ProductName</p>
+                                <p class="mt-0.5 text-sm text-ink-soft break-words"><span class="sku whitespace-nowrap">@p.SKU</span><span aria-hidden="true"> · </span>@p.CategoryName</p>
+                                @if (p.SupplierName is not null)
+                                {
+                                    <p class="text-sm text-ink-soft break-words xl:hidden">@p.SupplierName</p>
+                                }
+                            </td>
+                            <td class="hidden max-w-48 break-words xl:table-cell">@(p.SupplierName ?? "—")</td>
+                            <td class="num whitespace-nowrap">@Fmt.Peso(p.UnitPrice)</td>
+                            <td class="num whitespace-nowrap">
+                                <span class="font-medium">@Fmt.Number(p.CurrentStock)</span>
+                                <span class="block text-xs text-ink-soft">reorder at @Fmt.Number(p.ReorderLevel)</span>
+                            </td>
+                            <td class="num hidden whitespace-nowrap xl:table-cell">@Fmt.Peso(p.StockValue)</td>
+                            <td>@StatusBadge(p)</td>
+                            <td>
+                                <div class="flex justify-end gap-1">
+                                    <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(!p.IsActive)" title="Record movement" aria-label="@($"Record movement for {p.ProductName}")" @onclick="() => Launcher.Open(p.ProductId)">
+                                        <Icon Name="arrow-left-right" Class="size-4" />
+                                    </button>
+                                    @RowIcons(p)
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <ul class="divide-y divide-line md:hidden">
+                @foreach (var p in items)
+                {
+                    <li class="px-4 py-3.5 @(p.IsActive ? null : "bg-sunken/50 text-ink-soft")" @key="p.ProductId">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <p class="font-medium break-words">@p.ProductName</p>
+                                <p class="mt-0.5 text-sm text-ink-soft break-words"><span class="sku">@p.SKU</span><span aria-hidden="true"> · </span>@p.CategoryName</p>
+                                @if (p.SupplierName is not null)
+                                {
+                                    <p class="text-sm text-ink-soft break-words">@p.SupplierName</p>
+                                }
+                            </div>
+                            @StatusBadge(p)
+                        </div>
+                        <dl class="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm tabular-nums">
+                            <div><dt class="text-xs text-ink-soft">Price</dt><dd>@Fmt.Peso(p.UnitPrice)</dd></div>
+                            <div><dt class="text-xs text-ink-soft">Stock</dt><dd><span class="font-medium">@Fmt.Number(p.CurrentStock)</span> <span class="text-xs text-ink-soft">reorder at @Fmt.Number(p.ReorderLevel)</span></dd></div>
+                            <div><dt class="text-xs text-ink-soft">Value</dt><dd>@Fmt.Peso(p.StockValue)</dd></div>
+                        </dl>
+                        <div class="mt-3 flex items-center gap-1">
+                            <button type="button" class="btn btn-secondary btn-sm mr-auto" disabled="@(!p.IsActive)" aria-label="@($"Record movement for {p.ProductName}")" @onclick="() => Launcher.Open(p.ProductId)">
+                                <Icon Name="arrow-left-right" Class="size-4" Stroke="2" />Record movement
+                            </button>
+                            @RowIcons(p)
+                        </div>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+}
+
+<Sheet @ref="sheet" @bind-Open="sheetOpen" Title="@(editing is null ? "Add product" : "Edit product")"
+       Description="@(editing is null ? "Stock starts at the opening amount you enter." : editing.SKU)">
+    <EditForm Model="form" OnValidSubmit="SaveAsync" class="flex min-h-0 flex-1 flex-col">
+        <DataAnnotationsValidator />
+        <div class="sheet-body space-y-5">
+            @if (formError is not null)
+            {
+                <div class="form-error" role="alert">@formError</div>
+            }
+            @if (Categories.Count == 0)
+            {
+                <div class="form-error" role="alert">There are no categories yet. <a href="/categories" class="font-medium underline underline-offset-2">Add a category</a> first.</div>
+            }
+            <div>
+                <label for="prod-sku" class="label">SKU</label>
+                <InputText id="prod-sku" class="input font-mono uppercase" @bind-Value="form.Sku" autocomplete="off" spellcheck="false" />
+                <p class="hint">Stored in capitals, for example HW-HAM-016. Must be unique.</p>
+                <ValidationMessage For="() => form.Sku" />
+            </div>
+            <div>
+                <label for="prod-name" class="label">Name</label>
+                <InputText id="prod-name" class="input" @bind-Value="form.Name" autocomplete="off" />
+                <ValidationMessage For="() => form.Name" />
+            </div>
+            <div class="grid gap-5 sm:grid-cols-2">
+                <div>
+                    <label for="prod-category" class="label">Category</label>
+                    <InputSelect id="prod-category" class="input" @bind-Value="form.CategoryId">
+                        <option value="0">Choose a category</option>
+                        @foreach (var c in Categories)
+                        {
+                            <option value="@c.CategoryId">@c.Name</option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="() => form.CategoryId" />
+                </div>
+                <div>
+                    <label for="prod-supplier" class="label">Supplier <span class="font-normal text-ink-soft">(optional)</span></label>
+                    <InputSelect id="prod-supplier" class="input" @bind-Value="form.SupplierId">
+                        <option value="">No supplier</option>
+                        @foreach (var s in Lookups?.Suppliers ?? [])
+                        {
+                            <option value="@s.SupplierId">@s.Name</option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="() => form.SupplierId" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-4 sm:gap-5">
+                <div>
+                    <label for="prod-price" class="label">Unit price</label>
+                    <div class="relative">
+                        <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-ink-soft" aria-hidden="true">&#8369;</span>
+                        <InputNumber id="prod-price" class="input pl-7 tabular-nums" @bind-Value="form.UnitPrice" step="0.01" min="0" inputmode="decimal" ParsingErrorMessage="Enter a price, for example 125.50." />
+                    </div>
+                    <ValidationMessage For="() => form.UnitPrice" />
+                </div>
+                <div>
+                    <label for="prod-reorder" class="label">Reorder level</label>
+                    <InputNumber id="prod-reorder" class="input tabular-nums" @bind-Value="form.ReorderLevel" step="1" min="0" inputmode="numeric" ParsingErrorMessage="Enter a whole number." />
+                    <ValidationMessage For="() => form.ReorderLevel" />
+                </div>
+            </div>
+            <div>
+                <label for="prod-desc" class="label">Description <span class="font-normal text-ink-soft">(optional)</span></label>
+                <InputTextArea id="prod-desc" class="input" rows="3" @bind-Value="form.Description" />
+                <ValidationMessage For="() => form.Description" />
+            </div>
+
+            @if (editing is null)
+            {
+                <div class="space-y-5 border-t border-line pt-5">
+                    <div class="grid gap-5 sm:grid-cols-2">
+                        <div>
+                            <label for="prod-opening" class="label">Opening stock</label>
+                            <InputNumber id="prod-opening" class="input tabular-nums" @bind-Value="form.OpeningStock" step="1" min="0" inputmode="numeric" ParsingErrorMessage="Enter a whole number." />
+                            <ValidationMessage For="() => form.OpeningStock" />
+                        </div>
+                        <div>
+                            <label for="prod-location" class="label">Location</label>
+                            <InputSelect id="prod-location" class="input" @bind-Value="form.LocationId">
+                                <option value="">Choose a location</option>
+                                @foreach (var l in Lookups?.Locations ?? [])
+                                {
+                                    <option value="@l.LocationId">@l.Name</option>
+                                }
+                            </InputSelect>
+                            <ValidationMessage For="() => form.LocationId" />
+                        </div>
+                    </div>
+                    <p class="hint !mt-0">An opening amount above 0 is saved as a stock-in entry. Pick where it is kept.</p>
+                </div>
+            }
+            else
+            {
+                <p class="rounded-control bg-sunken px-3 py-2.5 text-sm text-ink-soft">
+                    On hand now: <span class="font-medium text-ink tabular-nums">@Fmt.Number(editing.CurrentStock)</span>.
+                    Stock is not edited here. Change it with Record movement.
+                </p>
+            }
+        </div>
+        <div class="sheet-footer">
+            <button type="button" class="btn btn-secondary" @onclick="CancelAsync">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">@(saving ? "Saving…" : editing is null ? "Add product" : "Save changes")</button>
+        </div>
+    </EditForm>
+</Sheet>
+
+<ConfirmDialog @bind-Open="confirmOpen" Danger="false"
+               Title="@(pending is null ? "" : pendingRestore ? "Restore this product?" : "Archive this product?")"
+               Message="@(pending is null ? "" : pendingRestore
+                    ? $"{pending.ProductName} will appear in the active list again and can be used in stock movements."
+                    : $"{pending.ProductName} is hidden from the active list and cannot take new stock movements. Its history stays. You can restore it with Show archived.")"
+               ConfirmText="@(pendingRestore ? "Restore" : "Archive")" OnConfirm="ConfirmStateChangeAsync" />
+
+@code {
+    private static readonly (string Value, string Label)[] StatusOptions =
+        [("", "All"), ("OK", "In stock"), ("LOW", "Low"), ("OUT", "Out")];
+
+    public sealed class LookupData
+    {
+        public List<CategoryItem> Categories { get; set; } = [];
+        public List<SupplierItem> Suppliers { get; set; } = [];
+        public List<LocationItem> Locations { get; set; } = [];
+    }
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    [SupplyParameterFromQuery(Name = "status")] public string? StatusQuery { get; set; }
+
+    // Only the small pick-lists are carried from the server-rendered page to the live page.
+    // The product rows are not: the carried state is limited to 32 KB and 38 products already fill it.
+    [PersistentState] public LookupData? Lookups { get; set; }
+
+    private List<InventoryItem>? items;
+
+    private Sheet? sheet;
+    private bool sheetOpen;
+    private bool saving;
+    private bool confirmOpen;
+    private bool refreshing;
+    private bool raising;
+    private string? loadError;
+    private string? formError;
+    private int currentAdminId;
+    private int loadVersion;
+
+    private string? search;
+    private int? categoryId;
+    private int? supplierId;
+    private string? status;
+    private bool showArchived;
+
+    private InventoryItem? editing;
+    private InventoryItem? pending;
+    private bool pendingRestore;
+    private ProductForm form = new();
+
+    private List<CategoryItem> Categories => Lookups?.Categories ?? [];
+
+    private bool HasFilters => !string.IsNullOrWhiteSpace(search) || categoryId is not null || supplierId is not null || status is not null;
+
+    private string CountText
+    {
+        get
+        {
+            if (items is null) return "Loading products…";
+            var n = items.Count;
+            var noun = n == 1 ? "product" : "products";
+            return HasFilters ? $"{Fmt.Number(n)} {noun} {(n == 1 ? "matches" : "match")}" : $"{Fmt.Number(n)} {noun}";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Launcher.Recorded += OnRecorded;
+        status = NormalizeStatus(StatusQuery);
+        if (AuthState is not null)
+        {
+            var id = (await AuthState).User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            currentAdminId = int.TryParse(id, out var parsed) ? parsed : 0;
+        }
+        try
+        {
+            Lookups ??= await LoadLookupsAsync();
+            items = [.. await ProductRepo.ListAsync(Filter())];
+        }
+        catch (AppException ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    // Runs when the link changes while the page stays open (for example Dashboard links to /products?status=LOW).
+    protected override async Task OnParametersSetAsync()
+    {
+        var next = NormalizeStatus(StatusQuery);
+        if (next == status) return;
+        status = next;
+        if (Lookups is not null) await ReloadItemsAsync();
+    }
+
+    private static string? NormalizeStatus(string? value) => value?.Trim().ToUpperInvariant() switch
+    {
+        "OK" => "OK",
+        "LOW" => "LOW",
+        "OUT" => "OUT",
+        _ => null,
+    };
+
+    private ProductFilter Filter() => new(search, categoryId, supplierId, status, showArchived ? null : true);
+
+    private async Task<LookupData> LoadLookupsAsync()
+    {
+        var categories = Catalog.GetCategoriesAsync();
+        var suppliers = Catalog.GetSuppliersAsync();
+        var locations = Catalog.GetLocationsAsync();
+        await Task.WhenAll(categories, suppliers, locations);
+        return new LookupData
+        {
+            Categories = [.. categories.Result],
+            Suppliers = [.. suppliers.Result],
+            Locations = [.. locations.Result],
+        };
+    }
+
+    private async Task ReloadAsync()
+    {
+        loadError = null;
+        try
+        {
+            Lookups = await LoadLookupsAsync();
+            items = [.. await ProductRepo.ListAsync(Filter())];
+        }
+        catch (AppException ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    // Reloads only the product rows. A newer request wins if the user changes filters quickly.
+    private async Task ReloadItemsAsync()
+    {
+        var version = ++loadVersion;
+        refreshing = true;
+        try
+        {
+            var rows = await ProductRepo.ListAsync(Filter());
+            if (version != loadVersion) return;
+            items = [.. rows];
+        }
+        catch (AppException ex)
+        {
+            if (version == loadVersion) Toasts.Error(ex.Message);
+        }
+        finally
+        {
+            if (version == loadVersion) refreshing = false;
+        }
+    }
+
+    private Task OnSearchChanged(string? value)
+    {
+        search = value;
+        return ReloadItemsAsync();
+    }
+
+    private async Task SetStatusAsync(string? value)
+    {
+        if (value == status) return;
+        status = value;
+        Nav.NavigateTo(Nav.GetUriWithQueryParameter("status", value), replace: true);
+        await ReloadItemsAsync();
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        search = null;
+        categoryId = null;
+        supplierId = null;
+        var hadStatus = status is not null;
+        status = null;
+        if (hadStatus) Nav.NavigateTo(Nav.GetUriWithQueryParameter("status", (string?)null), replace: true);
+        await ReloadItemsAsync();
+    }
+
+    private async void OnRecorded()
+    {
+        if (raising) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                await ReloadItemsAsync();
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    // Tells the layout (low-stock badge) and other pages that stock figures changed, without reloading this page twice.
+    private void NotifyStockChanged()
+    {
+        raising = true;
+        try { Launcher.NotifyRecorded(); }
+        finally { raising = false; }
+    }
+
+    private void OpenAdd()
+    {
+        editing = null;
+        form = new() { IsNew = true };
+        formError = null;
+        saving = false;
+        sheetOpen = true;
+    }
+
+    private void OpenEdit(InventoryItem p)
+    {
+        editing = p;
+        form = new()
+        {
+            Sku = p.SKU,
+            Name = p.ProductName,
+            Description = p.Description,
+            UnitPrice = p.UnitPrice,
+            ReorderLevel = p.ReorderLevel,
+            CategoryId = p.CategoryId,
+            SupplierId = p.SupplierId,
+        };
+        formError = null;
+        saving = false;
+        sheetOpen = true;
+    }
+
+    private Task CancelAsync() => sheet is null ? Task.CompletedTask : sheet.CloseAsync();
+
+    private async Task SaveAsync()
+    {
+        if (saving) return;
+        var withStock = editing is null && form.OpeningStock > 0;
+        if (withStock && currentAdminId == 0)
+        {
+            formError = "Your sign-in could not be read. Sign in again, then retry.";
+            return;
+        }
+        saving = true;
+        formError = null;
+        var name = form.Name.Trim();
+        try
+        {
+            var input = new ProductInput(
+                form.Sku.Trim().ToUpperInvariant(), name, string.IsNullOrWhiteSpace(form.Description) ? null : form.Description.Trim(),
+                form.UnitPrice, form.ReorderLevel, form.CategoryId, form.SupplierId);
+            if (editing is { } e)
+            {
+                await ProductRepo.UpdateAsync(e.ProductId, input);
+            }
+            else
+            {
+                await ProductRepo.AddAsync(input, form.OpeningStock, withStock ? form.LocationId : null, withStock ? currentAdminId : null);
+            }
+            await ReloadItemsAsync();
+            NotifyStockChanged();
+            Toasts.Success(editing is null ? $"{name} was added." : $"{name} was updated.");
+            saving = false;
+            await CancelAsync();
+        }
+        catch (AppException ex)
+        {
+            formError = ex.Message;
+            saving = false;
+        }
+    }
+
+    private void AskStateChange(InventoryItem p, bool restore)
+    {
+        pending = p;
+        pendingRestore = restore;
+        confirmOpen = true;
+    }
+
+    private async Task ConfirmStateChangeAsync()
+    {
+        if (pending is not { } p) return;
+        try
+        {
+            if (pendingRestore) await ProductRepo.RestoreAsync(p.ProductId);
+            else await ProductRepo.ArchiveAsync(p.ProductId);
+            await ReloadItemsAsync();
+            NotifyStockChanged();
+            Toasts.Success(pendingRestore ? $"{p.ProductName} was restored." : $"{p.ProductName} was archived.");
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private RenderFragment<InventoryItem> StatusBadge => p =>
+        @<text>
+            @if (p.IsActive)
+            {
+                <StockStatusBadge Status="@p.StockStatus" />
+            }
+            else
+            {
+                <Badge Tone="neutral">Archived</Badge>
+            }
+        </text>;
+
+    private RenderFragment<InventoryItem> RowIcons => p =>
+        @<text>
+            <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Edit" aria-label="@($"Edit {p.ProductName}")" @onclick="() => OpenEdit(p)">
+                <Icon Name="pencil" Class="size-4" />
+            </button>
+            @if (p.IsActive)
+            {
+                <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Archive" aria-label="@($"Archive {p.ProductName}")" @onclick="() => AskStateChange(p, false)">
+                    <Icon Name="archive" Class="size-4" />
+                </button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Restore" aria-label="@($"Restore {p.ProductName}")" @onclick="() => AskStateChange(p, true)">
+                    <Icon Name="rotate-ccw" Class="size-4" />
+                </button>
+            }
+        </text>;
+
+    public void Dispose() => Launcher.Recorded -= OnRecorded;
+
+    public sealed class ProductForm : IValidatableObject
+    {
+        public bool IsNew { get; set; }
+
+        [Required(ErrorMessage = "Enter a SKU."), StringLength(50, ErrorMessage = "Use 50 characters or fewer.")]
+        public string Sku { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter a product name."), StringLength(150, ErrorMessage = "Use 150 characters or fewer.")]
+        public string Name { get; set; } = "";
+
+        [StringLength(1000, ErrorMessage = "Use 1,000 characters or fewer.")]
+        public string? Description { get; set; }
+
+        [Range(typeof(decimal), "0", "9999999999.99", ErrorMessage = "Enter a price of 0 or more.")]
+        public decimal UnitPrice { get; set; }
+
+        [Range(0, int.MaxValue, ErrorMessage = "Enter 0 or more.")]
+        public int ReorderLevel { get; set; } = 5;
+
+        [Range(1, int.MaxValue, ErrorMessage = "Choose a category.")]
+        public int CategoryId { get; set; }
+
+        public int? SupplierId { get; set; }
+
+        [Range(0, 1000000, ErrorMessage = "Enter a number from 0 to 1,000,000.")]
+        public int OpeningStock { get; set; }
+
+        public int? LocationId { get; set; }
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (IsNew && OpeningStock > 0 && LocationId is null)
+            {
+                yield return new ValidationResult("Choose where the opening stock is kept.", [nameof(LocationId)]);
+            }
+        }
+    }
+}

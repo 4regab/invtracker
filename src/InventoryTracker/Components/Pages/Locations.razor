@@ -1,0 +1,276 @@
+@page "/locations"
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@inject CatalogRepository Catalog
+@inject ToastService Toasts
+
+<PageHeader Title="Locations" Description="Where stock is kept, so every movement says where it happened.">
+    <Actions>
+        <button type="button" class="btn btn-primary" disabled="@(Items is null)" @onclick="OpenAdd">
+            <Icon Name="plus" Class="size-4" Stroke="2" />Add location
+        </button>
+    </Actions>
+</PageHeader>
+
+@if (loadError is not null)
+{
+    <div class="card">
+        <EmptyState Title="Locations could not be loaded" Description="@loadError" IconName="alert-triangle">
+            <button type="button" class="btn btn-secondary" @onclick="ReloadAsync">Try again</button>
+        </EmptyState>
+    </div>
+}
+else if (Items is null)
+{
+    <div aria-busy="true">
+        <Skeleton Class="mb-4 h-10 w-full sm:max-w-sm" />
+        <div class="card space-y-4 p-5">
+            <Skeleton Class="h-5 w-48" /><Skeleton Class="h-5 w-64" /><Skeleton Class="h-5 w-56" /><Skeleton Class="h-5 w-40" />
+        </div>
+    </div>
+}
+else if (Items.Count == 0)
+{
+    <div class="card">
+        <EmptyState Title="No locations yet" Description="Add a place such as Main Warehouse or Front Store. You pick one for every stock movement." IconName="map-pin">
+            <button type="button" class="btn btn-primary" @onclick="OpenAdd">Add location</button>
+        </EmptyState>
+    </div>
+}
+else
+{
+    <div class="mb-4 sm:max-w-sm">
+        <SearchInput @bind-Value="search" Placeholder="Search locations" Label="Search locations" DebounceMs="150" />
+    </div>
+
+    @if (Shown.Count == 0)
+    {
+        <div class="card">
+            <EmptyState Title="No locations match" Description="Try a different search." IconName="search">
+                <button type="button" class="btn btn-secondary" @onclick="() => search = null">Clear search</button>
+            </EmptyState>
+        </div>
+    }
+    else
+    {
+        <div class="card overflow-hidden">
+            <table class="ledger hidden md:table">
+                <caption class="sr-only">Locations</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Section</th>
+                        <th scope="col" class="num">Movements</th>
+                        <th scope="col"><span class="sr-only">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in Shown)
+                    {
+                        <tr @key="l.LocationId">
+                            <td class="font-medium break-words">@l.Name</td>
+                            <td class="max-w-md break-words text-ink-soft">@(string.IsNullOrWhiteSpace(l.Section) ? "—" : l.Section)</td>
+                            <td class="num">@Fmt.Number(l.TransactionCount)</td>
+                            <td>
+                                <div class="flex justify-end gap-1">
+                                    <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Edit" aria-label="@($"Edit {l.Name}")" @onclick="() => OpenEdit(l)">
+                                        <Icon Name="pencil" Class="size-4" />
+                                    </button>
+                                    <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(l.TransactionCount > 0)" title="@DeleteTitle(l)" aria-label="@($"Delete {l.Name}")" @onclick="() => AskDelete(l)">
+                                        <Icon Name="trash" Class="size-4" />
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <ul class="divide-y divide-line md:hidden">
+                @foreach (var l in Shown)
+                {
+                    <li class="flex items-start justify-between gap-2 py-3 pr-2 pl-4" @key="l.LocationId">
+                        <div class="min-w-0 py-1">
+                            <p class="font-medium break-words">@l.Name</p>
+                            @if (!string.IsNullOrWhiteSpace(l.Section))
+                            {
+                                <p class="mt-0.5 text-sm text-ink-soft break-words">@l.Section</p>
+                            }
+                            <p class="mt-1 text-xs text-ink-soft tabular-nums">@Fmt.Number(l.TransactionCount) @(l.TransactionCount == 1 ? "movement" : "movements")</p>
+                        </div>
+                        <div class="flex shrink-0 items-center">
+                            <button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="@($"Edit {l.Name}")" @onclick="() => OpenEdit(l)">
+                                <Icon Name="pencil" Class="size-4" />
+                            </button>
+                            <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(l.TransactionCount > 0)" aria-label="@($"Delete {l.Name}")" @onclick="() => AskDelete(l)">
+                                <Icon Name="trash" Class="size-4" />
+                            </button>
+                        </div>
+                    </li>
+                }
+            </ul>
+        </div>
+        <p class="mt-3 text-sm text-ink-soft">A location can be deleted only if no stock movement used it. The delete button is off for locations with movements.</p>
+    }
+}
+
+<Sheet @ref="sheet" @bind-Open="sheetOpen" Title="@(editing is null ? "Add location" : "Edit location")"
+       Description="@(editing is null ? "A room, shelf or store where stock is kept." : "Past movements keep pointing at this location.")">
+    <EditForm Model="form" OnValidSubmit="SaveAsync" class="flex min-h-0 flex-1 flex-col">
+        <DataAnnotationsValidator />
+        <div class="sheet-body space-y-5">
+            @if (formError is not null)
+            {
+                <div class="form-error" role="alert">@formError</div>
+            }
+            <div>
+                <label for="loc-name" class="label">Name</label>
+                <InputText id="loc-name" class="input" @bind-Value="form.Name" autocomplete="off" />
+                <ValidationMessage For="() => form.Name" />
+            </div>
+            <div>
+                <label for="loc-section" class="label">Section <span class="font-normal text-ink-soft">(optional)</span></label>
+                <InputText id="loc-section" class="input" @bind-Value="form.Section" autocomplete="off" />
+                <p class="hint">For example Aisle 3 or Back wall.</p>
+                <ValidationMessage For="() => form.Section" />
+            </div>
+        </div>
+        <div class="sheet-footer">
+            <button type="button" class="btn btn-secondary" @onclick="CancelAsync">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">@(saving ? "Saving…" : editing is null ? "Add location" : "Save changes")</button>
+        </div>
+    </EditForm>
+</Sheet>
+
+<ConfirmDialog @bind-Open="deleteOpen" Title="@($"Delete {deleting?.Name}?")"
+               Message="This removes the location for good. A location that past stock movements used cannot be deleted."
+               ConfirmText="Delete" OnConfirm="DeleteAsync" />
+
+@code {
+    // Carried from the server-rendered page to the live page so the list is not loaded twice.
+    [PersistentState] public List<LocationItem>? Items { get; set; }
+
+    private Sheet? sheet;
+    private bool sheetOpen;
+    private bool saving;
+    private bool deleteOpen;
+    private string? loadError;
+    private string? formError;
+    private string? search;
+    private LocationItem? editing;
+    private LocationItem? deleting;
+    private LocationForm form = new();
+
+    private List<LocationItem> Shown => string.IsNullOrWhiteSpace(search)
+        ? Items ?? []
+        : [.. (Items ?? []).Where(l => l.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)
+            || (l.Section?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false))];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            Items ??= [.. await Catalog.GetLocationsAsync()];
+        }
+        catch (AppException ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        loadError = null;
+        try
+        {
+            Items = [.. await Catalog.GetLocationsAsync()];
+        }
+        catch (AppException ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    private static string DeleteTitle(LocationItem l) =>
+        l.TransactionCount > 0 ? $"Used by {l.TransactionCount} stock {(l.TransactionCount == 1 ? "movement" : "movements")}. It cannot be deleted." : "Delete";
+
+    private void OpenAdd()
+    {
+        editing = null;
+        form = new();
+        formError = null;
+        saving = false;
+        sheetOpen = true;
+    }
+
+    private void OpenEdit(LocationItem l)
+    {
+        editing = l;
+        form = new() { Name = l.Name, Section = l.Section };
+        formError = null;
+        saving = false;
+        sheetOpen = true;
+    }
+
+    private Task CancelAsync() => sheet is null ? Task.CompletedTask : sheet.CloseAsync();
+
+    private async Task SaveAsync()
+    {
+        if (saving) return;
+        saving = true;
+        formError = null;
+        var name = form.Name.Trim();
+        var section = string.IsNullOrWhiteSpace(form.Section) ? null : form.Section.Trim();
+        try
+        {
+            if (editing is { } e) await Catalog.UpdateLocationAsync(e.LocationId, name, section);
+            else await Catalog.AddLocationAsync(name, section);
+            Items = [.. await Catalog.GetLocationsAsync()];
+            Toasts.Success(editing is null ? $"{name} was added." : $"{name} was updated.");
+            saving = false;
+            await CancelAsync();
+        }
+        catch (AppException ex)
+        {
+            formError = ex.Message;
+            saving = false;
+        }
+    }
+
+    private void AskDelete(LocationItem l)
+    {
+        deleting = l;
+        deleteOpen = true;
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (deleting is not { } l) return;
+        try
+        {
+            await Catalog.DeleteLocationAsync(l.LocationId);
+            Toasts.Success($"{l.Name} was deleted.");
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+        try
+        {
+            Items = [.. await Catalog.GetLocationsAsync()];
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    public sealed class LocationForm
+    {
+        [Required(ErrorMessage = "Enter a location name."), StringLength(100, ErrorMessage = "Use 100 characters or fewer.")]
+        public string Name { get; set; } = "";
+
+        [StringLength(100, ErrorMessage = "Use 100 characters or fewer.")]
+        public string? Section { get; set; }
+    }
+}

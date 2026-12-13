@@ -374,6 +374,7 @@ The app changes data only through these 17 stored procedures. The 15 procedures 
 | 50004 | in use (cannot delete) |
 | 50005 | invalid input |
 | 50006 | product is archived |
+| 50007 | stock history cannot be edited or deleted (raised by a trigger, not a procedure) |
 
 | Procedure | Parameters | Result | Errors raised | Purpose |
 |---|---|---|---|---|
@@ -394,3 +395,24 @@ The app changes data only through these 17 stored procedures. The 15 procedures 
 | `sp_UpdateLocation` | `@LocationId INT`<br>`@Name NVARCHAR(100)`<br>`@Section NVARCHAR(100)` = NULL | none | 50001 location not found<br>50005 blank name<br>50002 name used by another location | Rename a location or change its section. |
 | `sp_UpdateProduct` | `@ProductId INT`<br>`@SKU NVARCHAR(50)`<br>`@Name NVARCHAR(150)`<br>`@Description NVARCHAR(1000)` = NULL<br>`@UnitPrice DECIMAL(12,2)`<br>`@ReorderLevel INT`<br>`@CategoryId INT`<br>`@SupplierId INT` = NULL | none | 50001 product, category or supplier not found<br>50005 blank SKU/name or negative price/reorder level<br>50002 SKU already used by another product | Edit product details. Never changes stock (use sp_RecordStockMovement for that). |
 | `sp_UpdateSupplier` | `@SupplierId INT`<br>`@Name NVARCHAR(150)`<br>`@ContactPerson NVARCHAR(100)` = NULL<br>`@Email NVARCHAR(255)` = NULL<br>`@Phone NVARCHAR(30)` = NULL | none | 50001 supplier not found<br>50005 blank name or invalid email<br>50002 name used by another supplier | Edit a supplier. |
+
+## Triggers
+
+| Trigger | Table | Event | Purpose |
+|---|---|---|---|
+| `trg_StockTransactions_BlockChanges` | StockTransactions | `INSTEAD OF UPDATE, DELETE` | Keeps the stock ledger append-only. Any UPDATE or DELETE is not applied and raises error 50007 "Stock history cannot be edited or deleted. Record a new ADJUSTMENT instead." New rows are still added through `sp_RecordStockMovement`. |
+
+## Security and backup
+
+**`database/security.sql`** (run after the main script, optional) sets up a least-privilege login for the app:
+
+| Object | Detail |
+|---|---|
+| Login and user `invtracker_app` | SQL authentication, password policy on. The password is passed with `sqlcmd -v AppPassword=...` and kept in .NET user-secrets, never in a file. |
+| Role `app_executor` | Holds all app permissions. `invtracker_app` is its only member. |
+| Grants | `SELECT` on the 7 `vw_*` views. `EXECUTE` on the 17 `sp_*` procedures. |
+| Denies | `SELECT, INSERT, UPDATE, DELETE` on the 6 tables. |
+
+This works because of ownership chaining: the views and procedures and the tables all belong to `dbo`, so SQL Server checks permission only on the view or procedure. The app can run `sp_RecordStockMovement` but cannot read or change a table itself. The end of the script checks this with `EXECUTE AS USER`: a SELECT on `dbo.Products` fails (error 229), `vw_InventoryOverview` and `sp_GetDashboardSummary` work.
+
+**`database/backup.sql`** takes a full backup of `InventoryTrackerDb` to `InventoryTrackerDb_full.bak` (`INIT`, `CHECKSUM`, `STATS = 10`, `COMPRESSION` when the edition supports it), then runs `RESTORE VERIFYONLY`. The default folder is the instance's default backup path; use `-v BackupDir="..."` to change it. A commented restore example is at the end of the file.

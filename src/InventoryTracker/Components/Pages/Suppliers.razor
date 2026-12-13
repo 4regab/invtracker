@@ -1,0 +1,347 @@
+@page "/suppliers"
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@inject CatalogRepository Catalog
+@inject ToastService Toasts
+
+<PageHeader Title="Suppliers" Description="Who you buy from, and how to reach them when stock runs low.">
+    <Actions>
+        <button type="button" class="btn btn-primary" disabled="@(Items is null)" @onclick="OpenAdd">
+            <Icon Name="plus" Class="size-4" Stroke="2" />Add supplier
+        </button>
+    </Actions>
+</PageHeader>
+
+@if (loadError is not null)
+{
+    <div class="card">
+        <EmptyState Title="Suppliers could not be loaded" Description="@loadError" IconName="alert-triangle">
+            <button type="button" class="btn btn-secondary" @onclick="ReloadAsync">Try again</button>
+        </EmptyState>
+    </div>
+}
+else if (Items is null)
+{
+    <div aria-busy="true">
+        <Skeleton Class="mb-4 h-10 w-full sm:max-w-sm" />
+        <div class="card space-y-4 p-5">
+            <Skeleton Class="h-5 w-48" /><Skeleton Class="h-5 w-64" /><Skeleton Class="h-5 w-56" /><Skeleton Class="h-5 w-40" />
+        </div>
+    </div>
+}
+else if (Items.Count == 0)
+{
+    <div class="card">
+        <EmptyState Title="No suppliers yet" Description="Add a supplier so low-stock alerts show who to call." IconName="truck">
+            <button type="button" class="btn btn-primary" @onclick="OpenAdd">Add supplier</button>
+        </EmptyState>
+    </div>
+}
+else
+{
+    <div class="mb-4 sm:max-w-sm">
+        <SearchInput @bind-Value="search" Placeholder="Search suppliers" Label="Search suppliers" DebounceMs="150" />
+    </div>
+
+    @if (Shown.Count == 0)
+    {
+        <div class="card">
+            <EmptyState Title="No suppliers match" Description="Try a different search." IconName="search">
+                <button type="button" class="btn btn-secondary" @onclick="() => search = null">Clear search</button>
+            </EmptyState>
+        </div>
+    }
+    else
+    {
+        <div class="card overflow-hidden">
+            <table class="ledger hidden md:table">
+                <caption class="sr-only">Suppliers</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Supplier</th>
+                        <th scope="col">Contact</th>
+                        <th scope="col" class="num" title="Active products only">Products</th>
+                        <th scope="col"><span class="sr-only">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in Shown)
+                    {
+                        <tr @key="s.SupplierId">
+                            <td class="min-w-40">
+                                <p class="font-medium break-words">@s.Name</p>
+                                @if (!string.IsNullOrWhiteSpace(s.ContactPerson))
+                                {
+                                    <p class="mt-0.5 text-sm text-ink-soft break-words">@s.ContactPerson</p>
+                                }
+                            </td>
+                            <td class="max-w-72">
+                                @if (string.IsNullOrWhiteSpace(s.Email) && string.IsNullOrWhiteSpace(s.Phone))
+                                {
+                                    <span class="text-ink-soft">—</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(s.Email))
+                                {
+                                    <a href="mailto:@s.Email" class="flex min-w-0 items-center gap-1.5 underline decoration-line-strong underline-offset-2 hover:text-brand-700">
+                                        <Icon Name="mail" Class="size-3.5 text-ink-soft" /><span class="truncate" title="@s.Email">@s.Email</span>
+                                    </a>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(s.Phone))
+                                {
+                                    <a href="@Tel(s.Phone)" class="mt-0.5 flex items-center gap-1.5 underline decoration-line-strong underline-offset-2 hover:text-brand-700">
+                                        <Icon Name="phone" Class="size-3.5 text-ink-soft" /><span class="whitespace-nowrap">@s.Phone</span>
+                                    </a>
+                                }
+                            </td>
+                            <td class="num">@Fmt.Number(s.ProductCount)</td>
+                            <td>
+                                <div class="flex justify-end gap-1">
+                                    <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Edit" aria-label="@($"Edit {s.Name}")" @onclick="() => OpenEdit(s)">
+                                        <Icon Name="pencil" Class="size-4" />
+                                    </button>
+                                    <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(s.ProductCount > 0)" title="@DeleteTitle(s)" aria-label="@($"Delete {s.Name}")" @onclick="() => AskDelete(s)">
+                                        <Icon Name="trash" Class="size-4" />
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <ul class="divide-y divide-line md:hidden">
+                @foreach (var s in Shown)
+                {
+                    <li class="py-3 pr-2 pl-4" @key="s.SupplierId">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0 py-1">
+                                <p class="font-medium break-words">@s.Name</p>
+                                @if (!string.IsNullOrWhiteSpace(s.ContactPerson))
+                                {
+                                    <p class="mt-0.5 text-sm text-ink-soft break-words">@s.ContactPerson</p>
+                                }
+                                <p class="mt-1 text-xs text-ink-soft tabular-nums">@Fmt.Number(s.ProductCount) active @(s.ProductCount == 1 ? "product" : "products")</p>
+                            </div>
+                            <div class="flex shrink-0 items-center">
+                                <button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="@($"Edit {s.Name}")" @onclick="() => OpenEdit(s)">
+                                    <Icon Name="pencil" Class="size-4" />
+                                </button>
+                                <button type="button" class="btn btn-ghost btn-icon btn-sm" disabled="@(s.ProductCount > 0)" aria-label="@($"Delete {s.Name}")" @onclick="() => AskDelete(s)">
+                                    <Icon Name="trash" Class="size-4" />
+                                </button>
+                            </div>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(s.Email) || !string.IsNullOrWhiteSpace(s.Phone))
+                        {
+                            <div class="flex flex-wrap items-center gap-x-5 text-sm">
+                                @if (!string.IsNullOrWhiteSpace(s.Phone))
+                                {
+                                    <a href="@Tel(s.Phone)" class="inline-flex min-h-10 items-center gap-1.5 underline decoration-line-strong underline-offset-2">
+                                        <Icon Name="phone" Class="size-3.5 text-ink-soft" />@s.Phone
+                                    </a>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(s.Email))
+                                {
+                                    <a href="mailto:@s.Email" class="inline-flex min-h-10 min-w-0 items-center gap-1.5 underline decoration-line-strong underline-offset-2">
+                                        <Icon Name="mail" Class="size-3.5 shrink-0 text-ink-soft" /><span class="min-w-0 truncate">@s.Email</span>
+                                    </a>
+                                }
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+        </div>
+        <p class="mt-3 text-sm text-ink-soft">A supplier can be deleted once no product uses it. The delete button is off while products still use it.</p>
+    }
+}
+
+<Sheet @ref="sheet" @bind-Open="sheetOpen" Title="@(editing is null ? "Add supplier" : "Edit supplier")"
+       Description="@(editing is null ? "Contact details show up on low-stock alerts." : "Changes show up on low-stock alerts straight away.")">
+    <EditForm Model="form" OnValidSubmit="SaveAsync" class="flex min-h-0 flex-1 flex-col">
+        <DataAnnotationsValidator />
+        <div class="sheet-body space-y-5">
+            @if (formError is not null)
+            {
+                <div class="form-error" role="alert">@formError</div>
+            }
+            <div>
+                <label for="sup-name" class="label">Name</label>
+                <InputText id="sup-name" class="input" @bind-Value="form.Name" autocomplete="off" />
+                <ValidationMessage For="() => form.Name" />
+            </div>
+            <div>
+                <label for="sup-contact" class="label">Contact person <span class="font-normal text-ink-soft">(optional)</span></label>
+                <InputText id="sup-contact" class="input" @bind-Value="form.ContactPerson" autocomplete="off" />
+                <ValidationMessage For="() => form.ContactPerson" />
+            </div>
+            <div>
+                <label for="sup-email" class="label">Email <span class="font-normal text-ink-soft">(optional)</span></label>
+                <InputText id="sup-email" type="email" class="input" @bind-Value="form.Email" autocomplete="off" inputmode="email" />
+                <ValidationMessage For="() => form.Email" />
+            </div>
+            <div>
+                <label for="sup-phone" class="label">Phone <span class="font-normal text-ink-soft">(optional)</span></label>
+                <InputText id="sup-phone" type="tel" class="input" @bind-Value="form.Phone" autocomplete="off" inputmode="tel" />
+                <ValidationMessage For="() => form.Phone" />
+            </div>
+        </div>
+        <div class="sheet-footer">
+            <button type="button" class="btn btn-secondary" @onclick="CancelAsync">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">@(saving ? "Saving…" : editing is null ? "Add supplier" : "Save changes")</button>
+        </div>
+    </EditForm>
+</Sheet>
+
+<ConfirmDialog @bind-Open="deleteOpen" Title="@($"Delete {deleting?.Name}?")"
+               Message="This removes the supplier for good. A supplier that is still used by products cannot be deleted."
+               ConfirmText="Delete" OnConfirm="DeleteAsync" />
+
+@code {
+    // Carried from the server-rendered page to the live page so the list is not loaded twice.
+    [PersistentState] public List<SupplierItem>? Items { get; set; }
+
+    private Sheet? sheet;
+    private bool sheetOpen;
+    private bool saving;
+    private bool deleteOpen;
+    private string? loadError;
+    private string? formError;
+    private string? search;
+    private SupplierItem? editing;
+    private SupplierItem? deleting;
+    private SupplierForm form = new();
+
+    private List<SupplierItem> Shown
+    {
+        get
+        {
+            var all = Items ?? [];
+            if (string.IsNullOrWhiteSpace(search)) return all;
+            var term = search.Trim();
+            return [.. all.Where(s => Has(s.Name, term) || Has(s.ContactPerson, term) || Has(s.Email, term) || Has(s.Phone, term))];
+        }
+    }
+
+    private static bool Has(string? value, string term) => value?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false;
+
+    private static string Tel(string phone) => "tel:" + new string([.. phone.Where(ch => char.IsDigit(ch) || ch == '+')]);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            Items ??= [.. await Catalog.GetSuppliersAsync()];
+        }
+        catch (AppException ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        loadError = null;
+        try
+        {
+            Items = [.. await Catalog.GetSuppliersAsync()];
+        }
+        catch (AppException ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    private static string DeleteTitle(SupplierItem s) =>
+        s.ProductCount > 0 ? $"In use by {s.ProductCount} active {(s.ProductCount == 1 ? "product" : "products")}. Move them first." : "Delete";
+
+    private void OpenAdd()
+    {
+        editing = null;
+        form = new();
+        formError = null;
+        saving = false;
+        sheetOpen = true;
+    }
+
+    private void OpenEdit(SupplierItem s)
+    {
+        editing = s;
+        form = new() { Name = s.Name, ContactPerson = s.ContactPerson, Email = s.Email, Phone = s.Phone };
+        formError = null;
+        saving = false;
+        sheetOpen = true;
+    }
+
+    private Task CancelAsync() => sheet is null ? Task.CompletedTask : sheet.CloseAsync();
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private async Task SaveAsync()
+    {
+        if (saving) return;
+        saving = true;
+        formError = null;
+        var name = form.Name.Trim();
+        try
+        {
+            if (editing is { } e)
+                await Catalog.UpdateSupplierAsync(e.SupplierId, name, Blank(form.ContactPerson), Blank(form.Email), Blank(form.Phone));
+            else
+                await Catalog.AddSupplierAsync(name, Blank(form.ContactPerson), Blank(form.Email), Blank(form.Phone));
+            Items = [.. await Catalog.GetSuppliersAsync()];
+            Toasts.Success(editing is null ? $"{name} was added." : $"{name} was updated.");
+            saving = false;
+            await CancelAsync();
+        }
+        catch (AppException ex)
+        {
+            formError = ex.Message;
+            saving = false;
+        }
+    }
+
+    private void AskDelete(SupplierItem s)
+    {
+        deleting = s;
+        deleteOpen = true;
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (deleting is not { } s) return;
+        try
+        {
+            await Catalog.DeleteSupplierAsync(s.SupplierId);
+            Toasts.Success($"{s.Name} was deleted.");
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+        try
+        {
+            Items = [.. await Catalog.GetSuppliersAsync()];
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    public sealed class SupplierForm
+    {
+        [Required(ErrorMessage = "Enter the supplier's name."), StringLength(150, ErrorMessage = "Use 150 characters or fewer.")]
+        public string Name { get; set; } = "";
+
+        [StringLength(100, ErrorMessage = "Use 100 characters or fewer.")]
+        public string? ContactPerson { get; set; }
+
+        [StringLength(255, ErrorMessage = "Use 255 characters or fewer.")]
+        [RegularExpression(@"^\s*$|^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$", ErrorMessage = "Enter a valid email address.")]
+        public string? Email { get; set; }
+
+        [StringLength(30, ErrorMessage = "Use 30 characters or fewer.")]
+        public string? Phone { get; set; }
+    }
+}

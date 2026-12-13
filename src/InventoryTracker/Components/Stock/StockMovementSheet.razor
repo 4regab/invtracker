@@ -1,0 +1,616 @@
+﻿@implements IAsyncDisposable
+@using System.Globalization
+@using System.Security.Claims
+@inject StockMovementLauncher Launcher
+@inject ProductRepository Products
+@inject CatalogRepository Catalog
+@inject StockRepository Stock
+@inject ToastService Toasts
+@inject IJSRuntime Js
+
+@* The one "Record stock movement" form. Rendered once in MainLayout; opened with Launcher.Open(productId, changeType). *@
+<Sheet @ref="sheet" @bind-Open="open" Title="Record stock movement" Description="Stock in, stock out or a count correction.">
+    <EditForm Model="formModel" OnSubmit="SubmitAsync" class="flex min-h-0 flex-1 flex-col" novalidate>
+        <div class="sheet-body space-y-5">
+            <fieldset>
+                <legend class="label">Movement type</legend>
+                <div class="grid grid-cols-3 gap-1 rounded-card bg-sunken p-1">
+                    @foreach (var t in Types)
+                    {
+                        <label class="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-control px-2 text-sm font-medium text-ink-soft transition-colors hover:text-ink has-checked:bg-surface has-checked:shadow-card @TypeTone(t.Code) has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-500" @key="t.Code">
+                            <input type="radio" name="mv-type" class="sr-only" value="@t.Code" checked="@(type == t.Code)" @onchange="() => SetType(t.Code)" />
+                            <Icon Name="@t.Icon" Class="hidden size-4 sm:block" Stroke="2" />
+                            <span>@t.Label</span>
+                        </label>
+                    }
+                </div>
+                <p class="hint">@TypeHelp</p>
+            </fieldset>
+
+            <div>
+                @if (selected is null)
+                {
+                    <label for="mv-product" class="label">Product</label>
+                    <div class="relative">
+                        <Icon Name="search" Class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
+                        <input @ref="productInput" id="mv-product" type="text" role="combobox" class="input pl-9 @(ProductError is null ? null : "invalid")"
+                               placeholder="Search by SKU or name" autocomplete="off" autocapitalize="off" spellcheck="false"
+                               aria-autocomplete="list" aria-haspopup="listbox" aria-controls="mv-listbox"
+                               aria-expanded="@(listOpen ? "true" : "false")" aria-activedescendant="@ActiveId"
+                               aria-invalid="@(ProductError is null ? null : "true")" aria-describedby="@(ProductError is null ? null : "mv-product-error")"
+                               data-autofocus="@(preselected ? null : "")"
+                               value="@productText" @oninput="OnProductInput" @onkeydown="OnProductKey" @onclick="OnProductFocus" @onblur="OnProductBlur" />
+                        @if (listOpen && Matches.Count > 0)
+                        {
+                            <ul id="mv-listbox" role="listbox" aria-label="Products" class="absolute inset-x-0 top-full z-10 mt-1 max-h-60 overflow-y-auto rounded-control bg-surface py-1 shadow-pop" @onmousedown:preventDefault>
+                                @for (var i = 0; i < Matches.Count; i++)
+                                {
+                                    var p = Matches[i];
+                                    var index = i;
+                                    <li id="@OptionId(p)" role="option" aria-selected="@(index == activeIndex ? "true" : "false")" @key="p.ProductId"
+                                        class="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 @(index == activeIndex ? "bg-brand-50" : "hover:bg-sunken")"
+                                        @onmousedown="() => SelectProduct(p)" @onmousedown:preventDefault>
+                                        <span class="min-w-0 flex-1">
+                                            <span class="block truncate text-sm font-medium">@p.ProductName</span>
+                                            <span class="sku block truncate">@p.SKU</span>
+                                        </span>
+                                        <span class="shrink-0 text-xs tabular-nums @StockTone(p)">@StockText(p)</span>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        else if (listOpen)
+                        {
+                            <div class="absolute inset-x-0 top-full z-10 mt-1 rounded-control bg-surface px-3 py-3 text-sm text-ink-soft shadow-pop" role="status">
+                                @(products.Count == 0 ? "There are no active products yet." : $"No active product matches \u201C{productText.Trim()}\u201D.")
+                            </div>
+                        }
+                    </div>
+                    @if (ProductError is not null)
+                    {
+                        <p id="mv-product-error" class="validation-message">@ProductError</p>
+                    }
+                }
+                else
+                {
+                    <span class="label" id="mv-product-label">Product</span>
+                    <div class="rounded-control border border-line-strong bg-surface p-3" role="group" aria-labelledby="mv-product-label">
+                        <div class="flex items-start gap-3">
+                            <div class="min-w-0 flex-1">
+                                <p class="truncate text-sm font-medium">@selected.ProductName</p>
+                                <p class="sku">@selected.SKU</p>
+                            </div>
+                            <button type="button" class="btn btn-ghost btn-sm -my-1 -mr-1" @onclick="ChangeProduct">Change<span class="sr-only"> product</span></button>
+                        </div>
+                        <dl class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3 text-sm">
+                            <div><dt class="eyebrow">In stock</dt><dd class="font-mono font-medium tabular-nums">@Fmt.Number(selected.CurrentStock)</dd></div>
+                            <div><dt class="eyebrow">Reorder at</dt><dd class="font-mono font-medium tabular-nums">@Fmt.Number(selected.ReorderLevel)</dd></div>
+                            <div class="ml-auto"><StockStatusBadge Status="@selected.StockStatus" /></div>
+                        </dl>
+                    </div>
+                }
+            </div>
+
+            <div>
+                <label for="mv-qty" class="label">@(type == "ADJUSTMENT" ? "Counted stock" : "Quantity")</label>
+                <input @ref="qtyInput" id="mv-qty" type="text" inputmode="numeric" autocomplete="off" maxlength="9"
+                       class="input font-mono tabular-nums @(QtyError is null ? null : "invalid")"
+                       placeholder="@(type == "ADJUSTMENT" ? "Number on the shelf" : "Number of units")"
+                       aria-invalid="@(QtyError is null ? null : "true")" aria-describedby="@(QtyError is null ? "mv-qty-hint" : "mv-qty-error")"
+                       data-autofocus="@(preselected ? "" : null)"
+                       value="@qtyText" @oninput="OnQty" />
+                @if (QtyError is not null)
+                {
+                    <p id="mv-qty-error" class="validation-message">@QtyError</p>
+                }
+                else
+                {
+                    <p id="mv-qty-hint" class="hint">@(type == "ADJUSTMENT" ? "The total you counted, not the difference." : "Whole units, above zero.")</p>
+                }
+                <div aria-live="polite">
+                    @if (PreviewValue is { } pv)
+                    {
+                        <div class="mt-3 rounded-control bg-sunken px-3 py-2.5 text-sm">
+                            <p class="flex flex-wrap items-baseline gap-x-2">
+                                <span class="text-ink-soft">Stock</span>
+                                <span class="font-mono font-medium tabular-nums">@Fmt.Number(pv.Before)</span>
+                                <span aria-hidden="true">&rarr;</span><span class="sr-only">to</span>
+                                <span class="font-mono font-semibold tabular-nums">@Fmt.Number(pv.After)</span>
+                                <span class="text-xs tabular-nums text-ink-soft">(@SignedText(pv.After - pv.Before))</span>
+                            </p>
+                            @if (pv.Warning is not null)
+                            {
+                                <p class="mt-1.5 flex items-start gap-1.5 font-medium @(pv.After == 0 ? "text-out-ink" : "text-low-ink")">
+                                    <Icon Name="alert-triangle" Class="mt-0.5 size-4" Stroke="2" />@pv.Warning
+                                </p>
+                            }
+                            else if (pv.Recovered)
+                            {
+                                <p class="mt-1.5 flex items-start gap-1.5 font-medium text-in-ink">
+                                    <Icon Name="circle-check" Class="mt-0.5 size-4" Stroke="2" />Back above the reorder level.
+                                </p>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div>
+                <label for="mv-location" class="label">Location</label>
+                <select @ref="locationSelect" id="mv-location" class="input @(LocationError is null ? null : "invalid")" value="@locationId" @onchange="OnLocation"
+                        aria-invalid="@(LocationError is null ? null : "true")" aria-describedby="@(LocationError is null ? null : "mv-location-error")">
+                    <option value="0">Choose a location</option>
+                    @foreach (var l in locations)
+                    {
+                        <option value="@l.LocationId" @key="l.LocationId">@l.Name@(string.IsNullOrWhiteSpace(l.Section) ? "" : " \u00B7 " + l.Section)</option>
+                    }
+                </select>
+                @if (LocationError is not null)
+                {
+                    <p id="mv-location-error" class="validation-message">@LocationError</p>
+                }
+            </div>
+
+            <div>
+                <label for="mv-notes" class="label">Notes <span class="font-normal text-ink-soft">(optional)</span></label>
+                <textarea id="mv-notes" class="input" rows="2" maxlength="500" placeholder="Why did the stock change?" @bind="notes" @bind:event="oninput"></textarea>
+                <div class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Quick reasons">
+                    @foreach (var reason in Reasons[type])
+                    {
+                        <button type="button" class="btn btn-secondary btn-sm" @key="reason" @onclick="() => PickReason(reason)">@reason</button>
+                    }
+                </div>
+            </div>
+        </div>
+
+        @if (formError is not null)
+        {
+            <div class="shrink-0 px-5 pt-3"><div class="form-error" role="alert">@formError</div></div>
+        }
+        <div class="sheet-footer">
+            <button type="button" class="btn btn-secondary" @onclick="CancelAsync">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">@(saving ? "Saving\u2026" : SubmitLabel)</button>
+        </div>
+    </EditForm>
+</Sheet>
+
+@code {
+    private sealed record MovementType(string Code, string Label, string Icon, string Help);
+    private sealed record Preview(int Before, int After, string? Warning, bool Recovered);
+
+    private static readonly MovementType[] Types =
+    [
+        new("IN", "Stock in", "arrow-down-to-line", "Add units that arrived, such as a delivery or a customer return."),
+        new("OUT", "Stock out", "arrow-up-from-line", "Remove units that were sold, used or lost."),
+        new("ADJUSTMENT", "Adjustment", "sliders", "Fix the stock to match a physical count."),
+    ];
+
+    private static readonly Dictionary<string, string[]> Reasons = new()
+    {
+        ["IN"] = ["Supplier delivery", "Customer return"],
+        ["OUT"] = ["Sale", "Damaged", "Internal use", "Expired"],
+        ["ADJUSTMENT"] = ["Cycle count fix", "Found stock", "Shrinkage"],
+    };
+
+    private const int MaxMatches = 50;
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private readonly object formModel = new();
+    private Sheet? sheet;
+    private ElementReference productInput, qtyInput, locationSelect;
+
+    private bool open;
+    private bool saving;
+    private bool submitted;
+    private bool preselected;
+    private string? formError;
+
+    private string type = "IN";
+    private List<InventoryItem> products = [];
+    private List<LocationItem> locations = [];
+    private InventoryItem? selected;
+    private string productText = "";
+    private bool listOpen;
+    private int activeIndex = -1;
+    private string qtyText = "";
+    private int locationId;
+    private int lastLocationId; // remembered for the session so repeat entries need no extra click
+    private string notes = "";
+
+    private IJSObjectReference? module;
+    private DotNetObjectReference<StockMovementSheet>? self;
+    private bool jsReady;
+    private bool scrollPending;
+    private string? focusTarget;
+
+    protected override void OnInitialized() => Launcher.Opened += OnOpened;
+
+    // ---- Opening ----
+
+    private async void OnOpened(int? productId, string? changeType)
+    {
+        try
+        {
+            await InvokeAsync(() => OpenAsync(productId, changeType));
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    private async Task OpenAsync(int? productId, string? changeType)
+    {
+        if (open) return;
+        // Load first, then open, so the sheet appears with its fields ready and focus lands on the right one.
+        try
+        {
+            var loadProducts = Products.ListAsync(new ProductFilter(IsActive: true));
+            var loadLocations = Catalog.GetLocationsAsync();
+            await Task.WhenAll(loadProducts, loadLocations);
+            products = [.. loadProducts.Result];
+            locations = [.. loadLocations.Result];
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(ex.Message);
+            return;
+        }
+
+        type = Array.Exists(Types, t => t.Code == changeType) ? changeType! : "IN";
+        selected = productId is { } id ? products.Find(p => p.ProductId == id) : null;
+        preselected = selected is not null;
+        productText = "";
+        listOpen = false;
+        activeIndex = -1;
+        qtyText = "";
+        notes = "";
+        submitted = false;
+        saving = false;
+        formError = null;
+        locationId = locations.Exists(l => l.LocationId == lastLocationId) ? lastLocationId
+            : locations.Count == 1 ? locations[0].LocationId : 0;
+        open = true;
+        StateHasChanged();
+    }
+
+    private Task CancelAsync() => sheet is null ? Task.CompletedTask : sheet.CloseAsync();
+
+    // ---- Derived values ----
+
+    private string SubmitLabel => type switch { "IN" => "Record stock in", "OUT" => "Record stock out", _ => "Record count" };
+
+    private string TypeHelp => Array.Find(Types, t => t.Code == type)!.Help;
+
+    private static string TypeTone(string code) => code switch
+    {
+        "IN" => "has-checked:text-in-ink",
+        "OUT" => "has-checked:text-out-ink",
+        _ => "has-checked:text-adj-ink",
+    };
+
+    private IReadOnlyList<InventoryItem> Matches
+    {
+        get
+        {
+            var terms = productText.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var query = terms.Length == 0
+                ? products.AsEnumerable()
+                : products.Where(p => terms.All(t =>
+                    p.SKU.Contains(t, StringComparison.OrdinalIgnoreCase) || p.ProductName.Contains(t, StringComparison.OrdinalIgnoreCase)));
+            return [.. query.Take(MaxMatches)];
+        }
+    }
+
+    private static string OptionId(InventoryItem p) => "mv-opt-" + p.ProductId;
+
+    private string? ActiveId
+    {
+        get
+        {
+            if (!listOpen || activeIndex < 0) return null;
+            var list = Matches;
+            return activeIndex < list.Count ? OptionId(list[activeIndex]) : null;
+        }
+    }
+
+    private static string StockText(InventoryItem p) => p.StockStatus == "OUT" ? "Out of stock" : $"{Fmt.Number(p.CurrentStock)} in stock";
+
+    private static string StockTone(InventoryItem p) => p.StockStatus switch { "OUT" => "font-medium text-out-ink", "LOW" => "font-medium text-low-ink", _ => "text-ink-soft" };
+
+    private static string SignedText(int n) => n > 0 ? "+" + Fmt.Number(n) : n < 0 ? "\u2212" + Fmt.Number(-n) : "0";
+
+    private static string Units(int n) => n == 1 ? "unit" : "units";
+
+    private static bool TryParseCount(string raw, out int value) =>
+        int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+
+    private string? ProductError => submitted && selected is null ? "Choose a product." : null;
+
+    private string? LocationError => submitted && locationId == 0 ? "Choose where the stock moved." : null;
+
+    private string? QtyError
+    {
+        get
+        {
+            var raw = qtyText.Trim();
+            var adjust = type == "ADJUSTMENT";
+            if (raw.Length == 0) return submitted ? (adjust ? "Enter the counted stock." : "Enter a quantity above 0.") : null;
+            if (raw.StartsWith('-')) return adjust ? "Counted stock cannot be negative." : "Quantity must be above 0.";
+            if (!TryParseCount(raw, out var n)) return "Use a whole number, for example 5.";
+            if (adjust)
+            {
+                return selected is not null && n == selected.CurrentStock
+                    ? $"The count matches the current stock ({Fmt.Number(n)}). Enter a different number."
+                    : null;
+            }
+            if (n < 1) return "Quantity must be above 0.";
+            if (type == "OUT" && selected is not null && n > selected.CurrentStock)
+            {
+                return selected.CurrentStock == 0
+                    ? $"{selected.ProductName} is out of stock."
+                    : $"Only {Fmt.Number(selected.CurrentStock)} {Units(selected.CurrentStock)} available. Enter {Fmt.Number(selected.CurrentStock)} or fewer.";
+            }
+            return null;
+        }
+    }
+
+    private Preview? PreviewValue
+    {
+        get
+        {
+            if (selected is null || QtyError is not null || !TryParseCount(qtyText.Trim(), out var n)) return null;
+            var before = selected.CurrentStock;
+            var after = type switch { "IN" => before + n, "OUT" => before - n, _ => n };
+            if (after == before) return null;
+            string? warning = null;
+            if (after == 0) warning = "This leaves the product out of stock.";
+            else if (after <= selected.ReorderLevel) warning = $"This leaves {Fmt.Number(after)} in stock, at or below the reorder level of {Fmt.Number(selected.ReorderLevel)}.";
+            return new Preview(before, after, warning, Recovered: warning is null && before <= selected.ReorderLevel);
+        }
+    }
+
+    // ---- Field handlers ----
+
+    private void SetType(string code)
+    {
+        if (type == code) return;
+        if (Reasons[type].Contains(notes)) notes = "";
+        // An amount and a counted total mean different things, so do not carry one over to the other.
+        if ((type == "ADJUSTMENT") != (code == "ADJUSTMENT")) qtyText = "";
+        type = code;
+        formError = null;
+    }
+
+    private void OnQty(ChangeEventArgs e)
+    {
+        qtyText = e.Value?.ToString() ?? "";
+        formError = null;
+    }
+
+    private void OnLocation(ChangeEventArgs e)
+    {
+        locationId = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        formError = null;
+    }
+
+    private void PickReason(string reason)
+    {
+        var current = notes.Trim();
+        var isReason = Reasons.Values.Any(list => list.Contains(current));
+        var next = current.Length == 0 || isReason ? reason
+            : current.StartsWith(reason, StringComparison.OrdinalIgnoreCase) ? current
+            : $"{reason}: {current}";
+        notes = next.Length > 500 ? next[..500] : next;
+    }
+
+    // ---- Product combobox ----
+
+    // Opens on click (not on focus) so the sheet does not open with the list already covering the form.
+    private void OnProductFocus()
+    {
+        listOpen = true;
+        activeIndex = -1;
+    }
+
+    private void OnProductBlur() => listOpen = false;
+
+    private void OnProductInput(ChangeEventArgs e)
+    {
+        productText = e.Value?.ToString() ?? "";
+        listOpen = true;
+        activeIndex = productText.Trim().Length > 0 && Matches.Count > 0 ? 0 : -1;
+        formError = null;
+    }
+
+    private void OnProductKey(KeyboardEventArgs e)
+    {
+        var list = Matches;
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                if (!listOpen) { listOpen = true; activeIndex = list.Count > 0 ? 0 : -1; }
+                else if (list.Count > 0) activeIndex = (activeIndex + 1) % list.Count;
+                scrollPending = true;
+                break;
+            case "ArrowUp":
+                if (!listOpen) { listOpen = true; activeIndex = list.Count - 1; }
+                else if (list.Count > 0) activeIndex = activeIndex <= 0 ? list.Count - 1 : activeIndex - 1;
+                scrollPending = true;
+                break;
+            case "Enter" when listOpen:
+                // StockMovementSheet.razor.js stops Enter from submitting the form while the list is open.
+                var pick = activeIndex >= 0 ? activeIndex : 0;
+                if (pick < list.Count) SelectProduct(list[pick]);
+                else listOpen = false;
+                break;
+        }
+    }
+
+    private void SelectProduct(InventoryItem product)
+    {
+        selected = product;
+        productText = "";
+        listOpen = false;
+        activeIndex = -1;
+        formError = null;
+        focusTarget = "qty";
+    }
+
+    private void ChangeProduct()
+    {
+        selected = null;
+        productText = "";
+        listOpen = true;
+        activeIndex = -1;
+        focusTarget = "product";
+    }
+
+    [JSInvokable]
+    public async Task CloseList()
+    {
+        await InvokeAsync(() =>
+        {
+            listOpen = false;
+            StateHasChanged();
+        });
+    }
+
+    // ---- Saving ----
+
+    private async Task SubmitAsync()
+    {
+        if (saving) return;
+        submitted = true;
+        formError = null;
+
+        if (ProductError is not null) { focusTarget = "product"; return; }
+        if (QtyError is not null || !TryParseCount(qtyText.Trim(), out var amount)) { focusTarget = "qty"; return; }
+        if (LocationError is not null) { focusTarget = "location"; return; }
+
+        var adminId = await CurrentAdminIdAsync();
+        if (adminId == 0)
+        {
+            formError = "Your session has ended. Sign in again to record stock.";
+            return;
+        }
+
+        var product = selected!;
+        var adjust = type == "ADJUSTMENT";
+        saving = true;
+        try
+        {
+            var note = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+            var result = await Stock.RecordMovementAsync(
+                product.ProductId, locationId, adminId, type,
+                adjust ? null : amount, adjust ? amount : null, note);
+
+            lastLocationId = locationId;
+            Toasts.Success(type switch
+            {
+                "IN" => $"Recorded: +{Fmt.Number(amount)} \u00D7 {product.ProductName}. Stock now {Fmt.Number(result.StockAfter)}.",
+                "OUT" => $"Recorded: \u2212{Fmt.Number(amount)} \u00D7 {product.ProductName}. Stock now {Fmt.Number(result.StockAfter)}.",
+                _ => $"Recorded: count for {product.ProductName}. Stock now {Fmt.Number(result.StockAfter)} ({SignedText(result.StockAfter - result.StockBefore)}).",
+            });
+            saving = false;
+            Launcher.NotifyRecorded();
+            await CancelAsync();
+        }
+        catch (AppException ex)
+        {
+            formError = ex.Message;
+            saving = false;
+            await RefreshSelectedAsync(product.ProductId);
+        }
+    }
+
+    // After a rejected save the stock may have changed under us, so show the real number.
+    private async Task RefreshSelectedAsync(int productId)
+    {
+        try
+        {
+            var fresh = await Products.GetAsync(productId);
+            products.RemoveAll(p => p.ProductId == productId);
+            if (fresh is { IsActive: true })
+            {
+                products.Add(fresh);
+                products.Sort((a, b) => string.Compare(a.ProductName, b.ProductName, StringComparison.OrdinalIgnoreCase));
+                selected = fresh;
+            }
+            else
+            {
+                selected = null;
+                qtyText = "";
+            }
+        }
+        catch (AppException)
+        {
+            // The error message already shown is enough.
+        }
+    }
+
+    private async Task<int> CurrentAdminIdAsync()
+    {
+        if (AuthState is null) return 0;
+        var claim = (await AuthState).User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        return int.TryParse(claim, out var id) ? id : 0;
+    }
+
+    // ---- JS and focus ----
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (open && !jsReady)
+        {
+            jsReady = true;
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/Stock/StockMovementSheet.razor.js"]);
+            self ??= DotNetObjectReference.Create(this);
+            await module.InvokeVoidAsync("init", self);
+        }
+        else if (!open && jsReady)
+        {
+            jsReady = false;
+            await ModuleCallAsync("dispose");
+        }
+
+        if (scrollPending)
+        {
+            scrollPending = false;
+            if (ActiveId is { } id) await ModuleCallAsync("scrollToOption", id);
+        }
+
+        if (focusTarget is { } target)
+        {
+            focusTarget = null;
+            try
+            {
+                var element = target switch { "product" => productInput, "qty" => qtyInput, _ => locationSelect };
+                await element.FocusAsync();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or JSException)
+            {
+                // The field is not on screen (for example the sheet just closed).
+            }
+        }
+    }
+
+    private async Task ModuleCallAsync(string method, params object[] args)
+    {
+        if (module is null) return;
+        try { await module.InvokeVoidAsync(method, args); }
+        catch (JSDisconnectedException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Launcher.Opened -= OnOpened;
+        if (jsReady) await ModuleCallAsync("dispose");
+        if (module is not null)
+        {
+            try { await module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+        self?.Dispose();
+    }
+}

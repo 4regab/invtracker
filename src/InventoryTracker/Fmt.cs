@@ -1,0 +1,48 @@
+using System.Globalization;
+
+namespace InventoryTracker;
+
+/// <summary>Display formatting. Always uses en-PH so output does not depend on the browser or server culture.</summary>
+public static class Fmt
+{
+    public static readonly CultureInfo Ph = CultureInfo.GetCultureInfo("en-PH");
+
+    /// <summary>₱1,234.50</summary>
+    public static string Peso(decimal value) => value.ToString("C2", Ph);
+
+    /// <summary>₱1,235 (no centavos, for large summary numbers)</summary>
+    public static string PesoWhole(decimal value) => value.ToString("C0", Ph);
+
+    /// <summary>1,234</summary>
+    public static string Number(int value) => value.ToString("N0", Ph);
+
+    /// <summary>+12, -3 or 0. A real minus sign is not used so CSV and screen readers stay simple.</summary>
+    public static string Signed(int value) => value > 0 ? "+" + Number(value) : Number(value);
+
+    /// <summary>14 Mar 2025</summary>
+    public static string Date(DateTime value) => value.ToString("d MMM yyyy", Ph);
+
+    /// <summary>14 Mar 2025, 3:05 PM</summary>
+    public static string Stamp(DateTime value) => value.ToString("d MMM yyyy, h:mm tt", Ph);
+
+    /// <summary>"just now", "5 min ago", "3 h ago", "yesterday", "4 days ago", then a date.</summary>
+    public static string Ago(DateTime value)
+    {
+        var span = DateTime.Now - value;
+        if (span < TimeSpan.Zero) return Stamp(value);
+        if (span.TotalMinutes < 1) return "just now";
+        if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes} min ago";
+        if (span.TotalHours < 24) return $"{(int)span.TotalHours} h ago";
+        if (span.TotalDays < 2) return "yesterday";
+        if (span.TotalDays < 7) return $"{(int)span.TotalDays} days ago";
+        return Date(value);
+    }
+
+    /// <summary>"Stock in", "Stock out" or "Adjustment".</summary>
+    public static string ChangeTypeLabel(string changeType) => changeType switch
+    {
+        "IN" => "Stock in",
+        "OUT" => "Stock out",
+        _ => "Adjustment",
+    };
+}

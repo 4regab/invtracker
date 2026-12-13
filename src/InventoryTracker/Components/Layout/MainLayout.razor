@@ -1,0 +1,115 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject StockRepository Stock
+@inject StockMovementLauncher Launcher
+@inject NavigationManager Nav
+
+<a href="#main" class="sr-only z-[80] rounded-control bg-surface px-4 py-2 text-sm font-medium shadow-pop focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to content</a>
+
+<div class="min-h-dvh lg:pl-62">
+    <aside class="fixed inset-y-0 left-0 z-40 hidden w-62 flex-col border-r border-line bg-surface lg:flex">
+        <div class="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-5">
+            <BrandMark />
+            <span class="font-display text-base font-semibold tracking-tight">Inventory Tracker</span>
+        </div>
+        <nav class="min-h-0 flex-1 overflow-y-auto p-3" aria-label="Main">
+            <NavMenu LowCount="lowCount" />
+        </nav>
+        <div class="shrink-0 border-t border-line p-3">
+            <AccountPanel />
+        </div>
+    </aside>
+
+    <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-paper px-4 sm:px-6 lg:px-8">
+        <button type="button" class="btn btn-ghost btn-icon -ml-2 lg:hidden" aria-label="Open menu" aria-haspopup="dialog" aria-expanded="@drawerOpen" @onclick="() => drawerOpen = true">
+            <Icon Name="menu" />
+        </button>
+        <a href="/" class="flex items-center gap-2 lg:hidden" aria-label="Inventory Tracker home">
+            <BrandMark Class="size-7" />
+            <span class="hidden font-display text-base font-semibold tracking-tight sm:inline">Inventory Tracker</span>
+        </a>
+        <button type="button" class="btn btn-primary ml-auto" @onclick="() => Launcher.Open()">
+            <Icon Name="plus" Class="size-4" Stroke="2" />
+            <span class="hidden sm:inline">Record movement</span>
+            <span class="sm:hidden">Record</span>
+        </button>
+    </header>
+
+    <main id="main" tabindex="-1" class="mx-auto w-full max-w-7xl px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">
+        @Body
+    </main>
+</div>
+
+<Sheet @bind-Open="drawerOpen" Title="Inventory Tracker" Side="SheetSide.Left">
+    <nav class="min-h-0 flex-1 overflow-y-auto p-3" aria-label="Main">
+        <NavMenu LowCount="lowCount" />
+    </nav>
+    <div class="shrink-0 border-t border-line p-3">
+        <AccountPanel />
+    </div>
+</Sheet>
+
+<StockMovementSheet />
+<ToastHost />
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private bool drawerOpen;
+    private int lowCount;
+    private bool signedIn;
+
+    protected override async Task OnInitializedAsync()
+    {
+        signedIn = AuthState is not null && (await AuthState).User.Identity?.IsAuthenticated == true;
+        Nav.LocationChanged += OnLocationChanged;
+        Launcher.Recorded += OnRecorded;
+        await RefreshLowCountAsync();
+    }
+
+    private async Task RefreshLowCountAsync()
+    {
+        if (!signedIn) return;
+        try
+        {
+            lowCount = await Stock.GetLowStockCountAsync();
+        }
+        catch (AppException)
+        {
+            // The badge is a convenience. Pages show their own error if the database is down.
+        }
+    }
+
+    private async void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        try
+        {
+            drawerOpen = false;
+            await RefreshLowCountAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    private async void OnRecorded()
+    {
+        try
+        {
+            await InvokeAsync(RefreshLowCountAsync);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    }
+
+    public void Dispose()
+    {
+        Nav.LocationChanged -= OnLocationChanged;
+        Launcher.Recorded -= OnRecorded;
+    }
+}

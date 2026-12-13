@@ -1,0 +1,420 @@
+@import "tailwindcss";
+
+/* Inventory Tracker: "stockroom ledger".
+   Warm paper neutrals, one ledger-green brand colour, amber and brick for stock status.
+   Build with `npm run css` (output: wwwroot/app.css, committed). */
+
+@theme static {
+  --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Schibsted Grotesk", "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* Paper neutrals, tinted toward the brand hue (no pure black or white) */
+  --color-paper: oklch(0.972 0.009 95);
+  --color-surface: oklch(0.992 0.005 95);
+  --color-sunken: oklch(0.945 0.011 95);
+  --color-line: oklch(0.905 0.012 95);
+  --color-line-strong: oklch(0.8 0.015 95);
+  --color-ink: oklch(0.24 0.02 160);
+  --color-ink-soft: oklch(0.44 0.02 155);
+  --color-ink-faint: oklch(0.51 0.02 150);
+
+  /* Ledger green */
+  --color-brand-50: oklch(0.96 0.025 160);
+  --color-brand-100: oklch(0.92 0.045 160);
+  --color-brand-200: oklch(0.85 0.07 160);
+  --color-brand-300: oklch(0.76 0.09 160);
+  --color-brand-500: oklch(0.56 0.1 160);
+  --color-brand-600: oklch(0.46 0.09 160);
+  --color-brand-700: oklch(0.4 0.08 160);
+  --color-brand-800: oklch(0.32 0.065 160);
+  --color-brand-900: oklch(0.25 0.05 160);
+
+  /* Status */
+  --color-low-bg: oklch(0.95 0.07 88);
+  --color-low-ink: oklch(0.42 0.1 65);
+  --color-low-dot: oklch(0.78 0.15 75);
+  --color-out-bg: oklch(0.94 0.04 28);
+  --color-out-ink: oklch(0.45 0.16 28);
+  --color-out-dot: oklch(0.55 0.18 28);
+  --color-in-bg: oklch(0.94 0.04 160);
+  --color-in-ink: oklch(0.34 0.07 160);
+  --color-adj-bg: oklch(0.94 0.03 250);
+  --color-adj-ink: oklch(0.4 0.08 255);
+  --color-danger: oklch(0.5 0.18 28);
+  --color-danger-hover: oklch(0.44 0.17 28);
+
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+  --radius-sheet: 1rem;
+
+  /* Layered transparent shadows give depth; hairline borders are kept for structure */
+  --shadow-ring: 0 0 0 1px oklch(0.24 0.02 160 / 0.1), 0 1px 1px oklch(0.24 0.02 160 / 0.04);
+  --shadow-card: 0 0 0 1px oklch(0.24 0.02 160 / 0.07), 0 1px 2px oklch(0.24 0.02 160 / 0.05), 0 4px 12px -6px oklch(0.24 0.02 160 / 0.08);
+  --shadow-sheet: 0 0 0 1px oklch(0.24 0.02 160 / 0.06), 0 -8px 32px oklch(0.24 0.02 160 / 0.14);
+  --shadow-pop: 0 0 0 1px oklch(0.24 0.02 160 / 0.08), 0 8px 24px -4px oklch(0.24 0.02 160 / 0.18);
+
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+@layer base {
+  html {
+    scrollbar-gutter: stable;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  html.scroll-locked {
+    overflow: hidden;
+  }
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2, h3 {
+    @apply font-display;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+  /* Blazor focuses the h1 after navigation; no ring needed there */
+  h1:focus {
+    outline: none;
+  }
+  button, [role="button"], summary {
+    cursor: pointer;
+  }
+  ::selection {
+    background: var(--color-brand-200);
+  }
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+
+@layer components {
+  /* ---- Buttons ---- */
+  .btn {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium whitespace-nowrap select-none;
+    transition-property: background-color, color, box-shadow, scale, opacity;
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-out-quart);
+  }
+  .btn:active:not(:disabled) {
+    scale: 0.96;
+  }
+  .btn:disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+  .btn-primary {
+    @apply bg-brand-600 text-paper hover:bg-brand-700;
+  }
+  .btn-secondary {
+    @apply bg-surface text-ink shadow-ring hover:bg-sunken;
+  }
+  .btn-ghost {
+    @apply text-ink-soft hover:bg-sunken hover:text-ink;
+  }
+  .btn-danger {
+    @apply bg-danger text-paper hover:bg-danger-hover;
+  }
+  /* Dense variant: full touch target on phones, compact from md up */
+  .btn-sm {
+    @apply px-3 md:min-h-8;
+  }
+  .btn-icon {
+    @apply min-w-10 px-0;
+  }
+  .btn-icon.btn-sm {
+    @apply md:min-w-8;
+  }
+
+  /* ---- Forms ---- */
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-ink;
+  }
+  .hint {
+    @apply mt-1.5 text-xs text-ink-soft;
+  }
+  .input {
+    @apply block min-h-10 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint;
+    transition-property: border-color, box-shadow;
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-out-quart);
+  }
+  .input:hover:not(:disabled) {
+    border-color: var(--color-ink-faint);
+  }
+  .input:focus-visible {
+    @apply border-brand-600;
+    outline-offset: 0;
+  }
+  .input:disabled {
+    @apply cursor-not-allowed bg-sunken text-ink-faint;
+  }
+  .input.invalid {
+    border-color: var(--color-danger);
+  }
+  textarea.input {
+    @apply min-h-24 resize-y;
+  }
+  .validation-message {
+    @apply mt-1.5 text-sm text-out-ink;
+  }
+  .validation-errors {
+    @apply list-disc pl-5 text-sm text-out-ink;
+  }
+  .form-error {
+    @apply rounded-control bg-out-bg px-3 py-2.5 text-sm text-out-ink;
+  }
+
+  /* ---- Surfaces and type ---- */
+  .card {
+    @apply rounded-card bg-surface shadow-card;
+  }
+  .eyebrow {
+    @apply text-xs font-semibold tracking-wider text-ink-soft uppercase;
+  }
+  .sku {
+    @apply font-mono text-[0.8125rem] tracking-tight text-ink-soft;
+  }
+
+  /* ---- Badges ---- */
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap;
+  }
+  .badge-neutral {
+    @apply bg-sunken text-ink-soft;
+  }
+  .badge-ok,
+  .badge-in {
+    @apply bg-in-bg text-in-ink;
+  }
+  .badge-low {
+    @apply bg-low-bg text-low-ink;
+  }
+  .badge-out {
+    @apply bg-out-bg text-out-ink;
+  }
+  .badge-adj {
+    @apply bg-adj-bg text-adj-ink;
+  }
+  .badge-dot {
+    @apply size-1.5 rounded-full bg-current;
+  }
+  .badge-low .badge-dot {
+    background: var(--color-low-dot);
+  }
+  .badge-out .badge-dot {
+    background: var(--color-out-dot);
+  }
+
+  /* ---- Ledger table (md+); phones use stacked rows ---- */
+  .ledger {
+    @apply w-full border-collapse text-left text-sm;
+  }
+  .ledger thead th {
+    @apply bg-sunken px-4 py-2.5 text-xs font-semibold tracking-wider whitespace-nowrap text-ink-soft uppercase;
+  }
+  .ledger tbody td {
+    @apply border-t border-line px-4 py-3 align-middle;
+  }
+  .ledger tbody tr {
+    transition: background-color 150ms var(--ease-out-quart);
+  }
+  .ledger tbody tr:hover {
+    @apply bg-sunken/60;
+  }
+  .ledger .num {
+    @apply text-right tabular-nums;
+  }
+
+  /* ---- Navigation ---- */
+  .nav-link {
+    @apply flex min-h-10 items-center gap-3 rounded-control px-3 text-sm font-medium text-ink-soft;
+    transition-property: background-color, color;
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-out-quart);
+  }
+  .nav-link:hover {
+    @apply bg-sunken text-ink;
+  }
+  .nav-link.active {
+    @apply bg-brand-50 text-brand-800;
+  }
+  .nav-link.active > svg:first-child {
+    @apply text-brand-600;
+  }
+
+  /* ---- Overlays: sheet (bottom on phones, right drawer md+, or left nav drawer) ---- */
+  .sheet-scrim,
+  .dialog-scrim {
+    @apply fixed inset-0 bg-ink/40;
+    animation: fade-in 200ms var(--ease-out-quart) both;
+  }
+  .sheet-scrim.is-closing,
+  .dialog-scrim.is-closing {
+    animation: fade-out 160ms var(--ease-out-quart) forwards;
+  }
+  .sheet-panel {
+    --sheet-in: sheet-in-up;
+    --sheet-out: sheet-out-down;
+    @apply fixed flex flex-col bg-surface shadow-sheet outline-none;
+    inset: auto 0 0 0;
+    max-height: 92dvh;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: var(--sheet-in) 240ms var(--ease-out-quart) both;
+  }
+  .sheet-panel.is-closing {
+    animation: var(--sheet-out) 160ms var(--ease-out-quart) forwards;
+  }
+  .sheet-panel[data-side="left"] {
+    --sheet-in: sheet-in-left;
+    --sheet-out: sheet-out-left;
+    inset: 0 auto 0 0;
+    width: 18rem;
+    max-width: 85vw;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+  @media (min-width: 48rem) {
+    .sheet-panel:not([data-side="left"]) {
+      --sheet-in: sheet-in-right;
+      --sheet-out: sheet-out-right;
+      inset: 0 0 0 auto;
+      width: 30rem;
+      max-width: 100%;
+      height: 100dvh;
+      max-height: none;
+      border-radius: 0;
+    }
+  }  .sheet-body {
+    @apply min-h-0 flex-1 overflow-y-auto px-5 py-5;
+  }
+  .sheet-footer {
+    @apply flex shrink-0 flex-col-reverse gap-2 border-t border-line px-5 py-4 sm:flex-row sm:justify-end;
+  }
+
+  .dialog-wrap {
+    @apply fixed inset-0 grid place-items-center p-4;
+  }
+  .dialog-panel {
+    @apply relative w-full max-w-md rounded-card bg-surface p-5 shadow-pop outline-none;
+    animation: dialog-in 200ms var(--ease-out-quart) both;
+  }
+  .dialog-panel.is-closing {
+    animation: dialog-out 140ms var(--ease-out-quart) forwards;
+  }
+
+  /* ---- Toasts ---- */
+  .toast {
+    @apply pointer-events-auto flex items-start gap-3 rounded-card bg-surface p-3.5 text-sm shadow-pop;
+    animation: toast-in 220ms var(--ease-out-quart) both;
+  }
+
+  /* ---- Skeleton and bars ---- */
+  .skeleton {
+    @apply animate-pulse rounded-control bg-line;
+  }
+  progress.bar {
+    @apply block h-2 w-full overflow-hidden rounded-full bg-sunken;
+    appearance: none;
+    border: 0;
+  }
+  progress.bar::-webkit-progress-bar {
+    @apply bg-sunken;
+  }
+  progress.bar::-webkit-progress-value {
+    @apply rounded-full bg-brand-500;
+  }
+  progress.bar::-moz-progress-bar {
+    @apply rounded-full bg-brand-500;
+  }
+
+  /* ---- Ruled-ledger texture for the brand panel ---- */
+  .ledger-rules {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent 2.2rem,
+      oklch(1 0 0 / 0.07) 2.2rem,
+      oklch(1 0 0 / 0.07) calc(2.2rem + 1px)
+    );
+  }
+}
+
+/* Blazor framework UI */
+#blazor-error-ui {
+  color-scheme: light only;
+  display: none;
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 100;
+  padding: 0.75rem 1.25rem;
+  background: var(--color-low-bg);
+  color: var(--color-low-ink);
+  box-shadow: 0 -1px 0 var(--color-line-strong);
+  font-size: 0.875rem;
+}
+#blazor-error-ui .reload {
+  margin-left: 0.5rem;
+  font-weight: 600;
+  text-decoration: underline;
+}
+#blazor-error-ui .dismiss {
+  position: absolute;
+  top: 0.5rem;
+  right: 1rem;
+  cursor: pointer;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes fade-out {
+  to { opacity: 0; }
+}
+@keyframes sheet-in-up {
+  from { transform: translateY(2rem); opacity: 0; }
+}
+@keyframes sheet-out-down {
+  to { transform: translateY(1.5rem); opacity: 0; }
+}
+@keyframes sheet-in-right {
+  from { transform: translateX(2rem); opacity: 0; }
+}
+@keyframes sheet-out-right {
+  to { transform: translateX(1.5rem); opacity: 0; }
+}
+@keyframes sheet-in-left {
+  from { transform: translateX(-2rem); opacity: 0; }
+}
+@keyframes sheet-out-left {
+  to { transform: translateX(-1.5rem); opacity: 0; }
+}
+@keyframes dialog-in {
+  from { opacity: 0; scale: 0.96; }
+}
+@keyframes dialog-out {
+  to { opacity: 0; scale: 0.98; }
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(0.75rem); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
